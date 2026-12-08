@@ -63,6 +63,11 @@ for adapter in claude-code copilot-cli; do
     rm -f "$calls" "$state"
     for command in entry-fetch delta-check next-meeting in-meeting; do
       run "$command"
+      if [ "$adapter" = copilot-cli ] && [ "$provider" = m365 ]; then
+        [ "$rc" -ne 0 ] && [ ! -s "$tmp/out" ] && grep -q 'M365 unavailable' "$tmp/err" ||
+          fail "$adapter $provider $command did not fail closed"
+        continue
+      fi
       [ "$rc" -eq 0 ] || fail "$adapter $provider $command returned $rc"
       if [ "$command" = entry-fetch ] || [ "$command" = delta-check ]; then
         grep -q 'calendar not configured\|calendar unavailable' "$tmp/out" ||
@@ -74,6 +79,11 @@ for adapter in claude-code copilot-cli; do
     [ ! -e "$calls" ] && [ ! -e "$state" ] ||
       fail "$adapter $provider contacted Google or wrote calendar state"
     run_context
+    if [ "$adapter" = copilot-cli ] && [ "$provider" = m365 ]; then
+      [ "$rc" -ne 0 ] && [ ! -s "$tmp/out" ] && [ ! -e "$calls" ] ||
+        fail "$adapter M365 context check did not fail closed without Google"
+      continue
+    fi
     [ "$rc" -eq 0 ] && [ ! -s "$tmp/out" ] && [ ! -e "$calls" ] ||
       fail "$adapter $provider context check contacted Google"
   done

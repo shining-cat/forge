@@ -289,12 +289,25 @@ this. Check health with `"${COPILOT_HOME:-$HOME/.copilot}/skills/wellness-coach/
 Calendar checks are opt-in: set `calendar_enabled: true` in the vault's
 `_shared/wellness-preferences.json` **and** `CALENDAR_PROVIDER=gws` in the
 active runtime's `forge.conf` after confirming Google Calendar access.
-Omitting `CALENDAR_PROVIDER` or setting it to an unsupported value (including
-`m365`, pending its integration) skips Google calls and reports that the
+Omitting `CALENDAR_PROVIDER` or setting it to an unsupported value skips Google calls and reports that the
 calendar is unavailable rather than claiming there are no meetings.
 Configured `gws` authentication errors are reported; they are not treated as
 an empty calendar. To opt out, set `calendar_enabled: false` and remove the
 provider setting.
+
+Copilot also supports `CALENDAR_PROVIDER=m365`: cached, read-only Work IQ data,
+never Google or network calls from shell hooks. Before use, explicitly ignore
+`_shared/calendar-cache.json*` in the vault Git repository and ensure it is
+untracked. The helper refuses unsafe paths and never edits `.gitignore`.
+`m365-refresh-request` returns request ID/window and local clock/age, persisting pending;
+`m365-import` takes stdin JSON with those fields plus `events` (offset-bearing
+`start`/`end`, nullable `title`/`status`, nullable boolean `all_day`).
+`m365-failed REQUEST_ID` records ask failure; `m365-status`/`cache-agenda` show
+advisory coverage and stale retained data. `complete:true` never proves completeness.
+Request/status `local_now` and `retrieval_age_seconds` measure local retrieval age
+(null before a snapshot), not backend freshness; age alone never expires the cache.
+Pending/failed/day-expired data cannot defer wellness reminders. No short TTL or
+polling exists; agent refresh orchestration is a separate increment, not yet wired.
 
 After installation, restart Copilot CLI and run `/skills reload`. Forge roles
 are available through `/agent` and the Forge entry skill is available in the

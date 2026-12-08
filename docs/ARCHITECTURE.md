@@ -51,6 +51,7 @@ are separate adapters over the same role-neutral core.
 | `inject-current-time.sh` | Hook (UserPromptSubmit) | Injects authoritative `[Current local time: ...]` + the expected block-header prefix into every prompt |
 | `forge-context.sh` | Script (multi-subcommand) | The runtime workhorse — `recover`, `gate`, `post-tool`, `stop`, `vault-sync`, `review-sync`, `substrate-check`, `framework-budget`, `next-meeting`, `wrap-up-state`, `append-friction`, `resolve-task`, `render-backlog-cell`, `teammate-notice`, `rollback-install`, `vault-rm`, `run-tests` (dev suite runner), etc. ~30 subcommands |
 | `forge-calendar.sh` | Script | gws-calendar wrapper — `entry-fetch`, `delta-check`, `next-meeting`, `in-meeting`. Underpins Petra meeting-awareness + wellness schedule-aware defer |
+| `forge-calendar-m365.py` (Copilot only) | Script | Stdlib private Work IQ ask cache V1; pending/failed/success requests, atomic 0600 snapshots, two independent local-midnight boundaries (DST-safe). M365 wrapper commands read cache only; no shell MCP, Google fallback, or polling. |
 | `forge-template.sh` | Script | Shared-template scaffold, capture, index and metadata validation (`new`, `add`, `index`, `check`). Uses configured `VAULT_PATH`; vault writes belong to Keeper. Installed by both adapters. |
 | `forge-classify-friction.sh` | Script | Keyword router: friction shape → pattern slug + action-ref. Powers the Refiner's `append-friction` handoff |
 | `forge-cost-snapshot.sh` | Script | Reads transcript metrics, emits `suggest_compact: true/false` for proactive `/compact` discipline |
@@ -61,6 +62,15 @@ are separate adapters over the same role-neutral core.
 | `statusline.sh` | Script (statusline) | Status bar showing session state, drift, next break, next meeting; Copilot adapter omits estimated cost (native AI Credits are authoritative) |
 | `settings.json` | Config | Hook wiring, permissions, plugin enablement |
 | `forge-tmux.conf` | Config | tmux config consumed by `forge-shell-init.sh` (mouse-on for scroll-buffer correctness) |
+
+M365 uses ignored, untracked `VAULT_PATH/_shared/calendar-cache.json` and private
+lock/temporary siblings; effective Git exclusion is verified for the actual
+temporary pathname before any data bytes. Negated rules are rejected. Only known
+busy/tentative, classified, same-day timed events drive hooks. Empty means none
+known, never confirmed free. Failed refresh retains the last valid snapshot but
+hooks fail closed; status explicitly labels it stale. Age is local retrieval
+time, not source freshness; coverage is always unverified. `reset` removes only
+the cache, retaining the lock inode for safe concurrent waiters.
 
 ### Where components live
 
