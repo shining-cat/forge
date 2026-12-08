@@ -286,9 +286,10 @@ to load hooks. If activity-aware monitoring was chosen, its separate
 checker and loads a macOS LaunchAgent; the Forge installer alone does not do
 this. Check health with `"${COPILOT_HOME:-$HOME/.copilot}/skills/wellness-coach/scripts/wellness-status.sh" --diagnose`.
 
-Calendar checks are opt-in: set `calendar_enabled: true` in the vault's
-`_shared/wellness-preferences.json` **and** `CALENDAR_PROVIDER=gws` in the
-active runtime's `forge.conf` after confirming Google Calendar access.
+Calendar checks are opt-in: onboarding offers `gws` / `m365` / Off. Set
+`calendar_enabled: true` in the consented preferences resolved by
+`skills/wellness-coach/hooks/wellness_location.py` **and** `CALENDAR_PROVIDER=gws`
+in the active runtime's `forge.conf` after confirming Google Calendar access.
 Omitting `CALENDAR_PROVIDER` or setting it to an unsupported value skips Google calls and reports that the
 calendar is unavailable rather than claiming there are no meetings.
 Configured `gws` authentication errors are reported; they are not treated as
@@ -307,7 +308,19 @@ advisory coverage and stale retained data. `complete:true` never proves complete
 Request/status `local_now` and `retrieval_age_seconds` measure local retrieval age
 (null before a snapshot), not backend freshness; age alone never expires the cache.
 Pending/failed/day-expired data cannot defer wellness reminders. No short TTL or
-polling exists; agent refresh orchestration is a separate increment, not yet wired.
+polling exists. Petra is the sole refresh actor at entry/exit or explicit manual
+request; Keeper and wellness consume cache only. Load the installed central
+protocol at `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`
+and the actual installed Work IQ skill/current exposed tool schema. Intentional
+`ask` delegation and local title-cache consent are required before real setup.
+Request today/tomorrow named agenda, not availability-only; no attendees,
+descriptions, other calendars, writes, Graph/custom OAuth, or provider fallback.
+Call request before MCP, retain exact ID/DST-safe window, import via safe stdin;
+denial marks generic failure, and interrupted pending already fails closed.
+All cache siblings must be private 0600; never silently edit `.gitignore`.
+Partial/empty data cannot confirm free blocks, calendar identity, or recurrence.
+These are source instructions, not installed activation or authorization to run
+setup, authentication, live queries, configuration, or cache population here.
 
 After installation, restart Copilot CLI and run `/skills reload`. Forge roles
 are available through `/agent` and the Forge entry skill is available in the

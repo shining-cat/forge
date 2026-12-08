@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Synthetic cache and actual Copilot wellness-hook integration."""
 import contextlib
+import base64
 import datetime as dt
 import importlib.util
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 from unittest.mock import patch
@@ -82,6 +85,54 @@ class CalendarTests(unittest.TestCase):
         result = self.cli("m365-import", payload)
         self.assertEqual(result.returncode, 0, result.stderr)
         return payload
+
+    def transport(self, token):
+        # Preflight the WHOLE token before substituting any MCP-derived data.
+        if not (0 < len(token) <= 65536 and len(token) % 4 == 0 and re.fullmatch(
+                r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?", token)):
+            raise ValueError("invalid calendar transport")
+        reference = (ROOT / "adapters/copilot-cli/references/calendar-m365.md").read_text()
+        blocks = re.findall(r"```bash\n(.*?)```", reference, re.S)
+        pipeline = next(textwrap.dedent(block) for block in blocks if "set -o pipefail" in block)
+        self.assertEqual(pipeline.count("'VALIDATED_BASE64_TOKEN'"), 1)
+        return subprocess.run(["bash", "-c", pipeline.replace(
+            "'VALIDATED_BASE64_TOKEN'", "'" + token + "'")], capture_output=True, text=True)
+
+    def test_documented_transport_roundtrip(self):
+        request = self.request()
+        event = self.event()
+        event["title"] = f"Synthetic 'quote'\n| $(touch {self.home / 'sentinel'}) `exit 9`; ${{HOME}}"
+        payload = dict(request_id=request["request_id"], window=request["window"], events=[event])
+        token = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+        result = self.transport(token)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        snapshot = json.loads(self.cache.read_text())["last_valid_snapshot"]
+        self.assertEqual(snapshot["events"], [event])
+        self.assertEqual(json.loads(self.cache.read_text())["refresh_state"]["status"], "success")
+        self.assertFalse((self.home / "sentinel").exists())
+        self.assertNotIn(token, result.stdout + result.stderr)
+
+    def test_documented_transport_failures(self):
+        self.publish([self.event()])
+        before = json.loads(self.cache.read_text())["last_valid_snapshot"]
+        for raw in (b"not-json", b"\xff", b'{"events":[]}', b"x" * 49152):
+            with self.subTest(raw_length=len(raw)):
+                self.request()
+                result = self.transport(base64.b64encode(raw).decode("ascii"))
+                self.assertNotEqual(result.returncode, 0)
+                data = json.loads(self.cache.read_text())
+                self.assertEqual(data["last_valid_snapshot"], before)
+                self.assertEqual(data["refresh_state"]["status"], "failed")
+        for token in ("", "AAAA=", "AAAA\n", "AAAA'; exit 9", "A" * 65540):
+            with self.subTest(token_length=len(token)):
+                request = self.request()
+                with self.assertRaises(ValueError):
+                    self.transport(token)
+                self.assertEqual(json.loads(self.cache.read_text())["refresh_state"]["status"], "pending")
+                self.assertEqual(self.cli("m365-failed", None, request["request_id"]).returncode, 0)
+                data = json.loads(self.cache.read_text())
+                self.assertEqual(data["refresh_state"]["status"], "failed")
+                self.assertEqual(data["last_valid_snapshot"], before)
 
     def unavailable(self):
         for command in ("in-meeting", "next-meeting"):

@@ -111,7 +111,9 @@ Escalation depth is configurable:
 
 ## Calendar & Weather
 
-Both are optional. Calendar uses Google Workspace only when wellness `calendar_enabled` is true and `CALENDAR_PROVIDER=gws` is set in the runtime `forge.conf`; otherwise calendar checks are skipped. Weather uses wttr.in (free, no API key needed).
+Both are optional. Onboarding offers `gws` / `m365` / Off with explicit consent and resolved `calendar_enabled: true` plus the selected `CALENDAR_PROVIDER` in the runtime `forge.conf`. GWS retains its Google Workspace route. Unset/unsupported providers and configured failures mean unavailable, not no meetings. Weather uses wttr.in (free, no API key needed).
+
+Copilot M365 uses the installed Work IQ `ask` only through Petra's single entry/exit/explicit-manual refresh; wellness hooks query the private cache only. Protocol: `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`. User-approved titles/timings/statuses persist only in ignored, untracked, 0600 `$VAULT_PATH/_shared/calendar-cache.json*`, never authored notes or source. No polling, Graph/custom OAuth, or Google fallback. Failed/pending/missing/day-expired cache cannot defer reminders; old records are **STALE** context only. Local retrieval age is not backend freshness; partial/empty coverage never confirms free time. Source capability does not mean installed activation.
 
 - Nice weather → "17°C and sunny — go for a walk?"
 - Bad weather → "Raining — stretch at your desk"

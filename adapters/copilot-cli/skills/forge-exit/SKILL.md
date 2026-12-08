@@ -92,6 +92,7 @@ Next session starts with:
 After the session summary, surface a forward-looking view of tomorrow so the user knows what they're walking into when they next open Forge. Pulls two things:
 
 - **Calendar (if `calendar_enabled: true` in `wellness-preferences.json` and `CALENDAR_PROVIDER=gws` in `forge.conf`):** invoke skill `google-workspace:gws-calendar` for tomorrow's events. List by time. Skip events where `responseStatus: "declined"`. Identify the **first focus block** (a contiguous gap of ≥ 90 min with no meetings, between `working_hours_start` if known and the first meeting). If the provider is unset or unsupported, do not invoke Google; report "Calendar not configured" or "Calendar provider unsupported" instead.
+- **M365 (resolved consented preferences enabled, `CALENDAR_PROVIDER=m365`):** Petra loads `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`, performs exactly one exit refresh, then reads `cache-agenda` and selects tomorrow in local time. Keeper/wellness never refresh. Report known titles/timings/statuses with unverified coverage and local retrieval age, not backend freshness. No confirmed first focus/free block; partial/empty means none known, not a complete or free day. Failed/pending/expired data is unavailable; retained records are **STALE** context only. No Google fallback or automatic retry.
 - **Carry-forward** from this session's "Next session starts with" line and any open tasks marked `next:` in current-checkpoint.
 
 Same honesty rule as the `/forge` entry: never fill with false comfort. If the calendar check is skipped or fails, REPORT THE GAP — don't claim "no meetings tomorrow" without verification.
@@ -110,7 +111,7 @@ Carry forward:
 ---
 ```
 
-If calendar is disabled or empty: say so explicitly (*"Calendar disabled."* or *"Tomorrow's calendar empty as of right now."*). Don't omit the section.
+If calendar is disabled or empty: say so explicitly (*"Calendar disabled."*; for GWS, *"Tomorrow's calendar empty as of right now."*; for M365, *"No tomorrow events known; coverage unverified."*). Don't omit the section. The focus-block example above applies only to the GWS branch.
 
 **Agency guardrail — keep it a neutral readout.** The Tomorrow Preview surfaces facts and stops there: the calendar, the first focus block, the carry-forward. Do NOT annotate it with commentary about *how or when the user should spend their time* — no "tomorrow is a PRO day, pick this up outside work hours", no telling them which project/env deserves their attention, no work/life boundary narration. What the user does with their hours is their own responsibility; Forge maximizes agency, it doesn't police it. See Petra's "Agency over the user's time" voice rule.
 

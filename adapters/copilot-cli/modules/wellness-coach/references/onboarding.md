@@ -68,9 +68,10 @@ Store the chosen name in preferences as `coach_name`. Use this name in ALL perso
 
 ### 5. Calendar access — Should I check your calendar to time breaks around meetings?
 
-- Yes (uses Google Calendar plugin if available) / No
+- Offer **Google Workspace (`gws`) / Microsoft 365 Work IQ (`m365`) / Off**.
+  Never infer a provider from installed tools or a previous checkpoint.
 
-If the user picks **Yes**, verify the scope is actually granted *before* writing `calendar_enabled: true` — otherwise the first calendar fetch later in the session fails with a 403 the user has no context to debug.
+For **gws**, verify scope *before* writing `calendar_enabled: true` — otherwise the first fetch later fails with a confusing 403. The following probe is only for explicitly authorized real user setup, never a source implementation/doc check.
 
 Probe (silent unless it fails):
 ```bash
@@ -83,7 +84,11 @@ Branch on the result:
 - **Other error** → surface the first 1-2 lines, set OFF, point to `/gws-auth` as the most common remedy.
 - **Success** (events list or "no upcoming events") → set `calendar_enabled: true` in wellness preferences and `CALENDAR_PROVIDER=gws` in this runtime's `forge.conf`.
 
-This keeps the answered-question state honest: `calendar_enabled` is true ONLY when the scope check just passed. Users who opt in but lack the scope get told now, not via a mystery 403 mid-session. For opt-out, set `calendar_enabled: false` and remove `CALENDAR_PROVIDER` (or leave it unset); `m365` is not yet supported.
+For **m365**, load `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`. Explain intentional delegation to the installed Work IQ `ask` for today/tomorrow named agenda, titles/timings/statuses only, and private local title caching; obtain explicit consent. Show `$VAULT_PATH/_shared/calendar-cache.json*`, require an explicit matching ignore rule and untracked status, and explain 0600/symlink/unsafe-path refusal. Never silently change `.gitignore`.
+
+Load the actual installed Work IQ skill and exact current tool schema; absence/auth denial means OFF/unavailable, not fallback auth or provider. Only during separately authorized real setup, after consent and configuration, Petra may run the central single-refresh protocol to verify access. Source support or installation alone does not verify activation. If verification fails, leave awareness OFF and report a generic blocker; no automatic retry. Confirm `CALENDAR_PROVIDER=m365` in this runtime's `forge.conf` and `calendar_enabled: true` in the resolved preferences only with user-approved setup. Explain entry/exit/manual refresh, cache-only wellness, unverified coverage, no confirmed free blocks, and no polling.
+
+For **Off**, set `calendar_enabled: false` and remove `CALENDAR_PROVIDER` (or leave it unset). These are setup instructions, not authorization to configure, query, or populate a real cache during source work.
 
 ### 6. Weather & location — Should I check weather for outdoor break suggestions?
 
