@@ -58,6 +58,16 @@ except Exception:
 "
 }
 
+# M365 reads only the private cache; refresh orchestration belongs to the agent.
+if [ "$CALENDAR_PROVIDER" = m365 ]; then
+  case "${1:-}" in
+    entry-fetch|delta-check|next-meeting|in-meeting)
+      check_calendar_enabled || exit 0 ;;
+  esac
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  exec env VAULT_PATH="$VAULT_PATH" python3 "$SCRIPT_DIR/forge-calendar-m365.py" "$@"
+fi
+
 skip_unconfigured_provider() {
   case "$CALENDAR_PROVIDER" in
     gws) return 1 ;;
