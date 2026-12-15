@@ -297,13 +297,41 @@ an empty calendar. To opt out, set `calendar_enabled: false` and remove the
 provider setting.
 
 Copilot also supports `CALENDAR_PROVIDER=m365`: cached, read-only Work IQ data,
-never Google or network calls from shell hooks. Before use, explicitly ignore
+never Google or network calls from shell hooks.
+
+**Set up M365 calendar awareness:** choose Microsoft 365 in the calendar question
+during wellness onboarding. To configure it later without repeating the other
+questions, tell Forge **"set up calendar awareness"**. The guided setup will:
+
+1. Ask you to choose a provider and consent to Work IQ agenda retrieval and
+   private local caching of meeting titles, timings, and statuses.
+2. Check the installed Work IQ skill/tools and guide you through its supported
+   connection setup if needed.
+3. Show your private cache location, request permission for the vault Git ignore
+   rule, and verify that the cache and temporary siblings are ignored/untracked.
+4. Configure this runtime's provider and calendar preference with your approval,
+   then verify one live retrieval before declaring calendar awareness usable.
+
+Installing Forge supplies the capability; restarting loads it but does not
+choose a provider, grant consent, or complete user setup. Off remains a valid
+choice. Setup failures are reported, not interpreted as an empty calendar.
+
+Before use, explicitly ignore
 `_shared/calendar-cache.json*` in the vault Git repository and ensure it is
 untracked. The helper refuses unsafe paths and never edits `.gitignore`.
-`m365-refresh-request` returns request ID/window and local clock/age, persisting pending;
-`m365-import` takes stdin JSON with those fields plus `events` (offset-bearing
-`start`/`end`, nullable `title`/`status`, nullable boolean `all_day`).
-`m365-failed REQUEST_ID` records ask failure; `m365-status`/`cache-agenda` show
+`m365-refresh-request` returns request ID/window, encoded `entity_url`, and local
+clock/age, persisting pending. Fetch that URL through Work IQ, not prose `ask`.
+`m365-fetch-next` validates stdin `{request_id,window,pages:[{entity_url,response}]}`
+and returns the only permitted continuation or null before any further read.
+`m365-import-workiq` imports that same envelope after pagination ends, normalizing
+UTC timestamps and classifications deterministically. Unsupported zones and
+intervals collapsing at microsecond precision fail; at most 50 pages/1000 records.
+Legacy `m365-import` still accepts normalized `events`; its snapshot provenance is
+`workiq-ask`. A successful structured import atomically sets `workiq-fetch`;
+pending/failure preserves the old snapshot and its provenance.
+`m365-failed REQUEST_ID [REASON]` records `fetch-failed` by default, or an explicit
+`incomplete-fetch`/`invalid-import`; legacy `ask-failed` stays readable.
+`m365-status`/`cache-agenda` show
 advisory coverage and stale retained data. `complete:true` never proves completeness.
 Request/status `local_now` and `retrieval_age_seconds` measure local retrieval age
 (null before a snapshot), not backend freshness; age alone never expires the cache.
@@ -312,9 +340,9 @@ polling exists. Petra is the sole refresh actor at entry/exit or explicit manual
 request; Keeper and wellness consume cache only. Load the installed central
 protocol at `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`
 and the actual installed Work IQ skill/current exposed tool schema. Intentional
-`ask` delegation and local title-cache consent are required before real setup.
+calendar-read and local title-cache consent are required before real setup.
 Request today/tomorrow named agenda, not availability-only; no attendees,
-descriptions, other calendars, writes, Graph/custom OAuth, or provider fallback.
+descriptions, other calendars, writes, direct Graph client/custom OAuth, or provider fallback.
 Call request before MCP, retain exact ID/DST-safe window, import via safe stdin;
 denial marks generic failure, and interrupted pending already fails closed.
 All cache siblings must be private 0600; never silently edit `.gitignore`.

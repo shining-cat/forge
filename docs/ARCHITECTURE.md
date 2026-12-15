@@ -51,7 +51,7 @@ are separate adapters over the same role-neutral core.
 | `inject-current-time.sh` | Hook (UserPromptSubmit) | Injects authoritative `[Current local time: ...]` + the expected block-header prefix into every prompt |
 | `forge-context.sh` | Script (multi-subcommand) | The runtime workhorse — `recover`, `gate`, `post-tool`, `stop`, `vault-sync`, `review-sync`, `substrate-check`, `framework-budget`, `next-meeting`, `wrap-up-state`, `append-friction`, `resolve-task`, `render-backlog-cell`, `teammate-notice`, `rollback-install`, `vault-rm`, `run-tests` (dev suite runner), etc. ~30 subcommands |
 | `forge-calendar.sh` | Script | Provider-aware wrapper — existing GWS fetch/delta and Copilot M365 cache-only commands. Underpins Petra meeting-awareness + wellness schedule-aware defer |
-| `forge-calendar-m365.py` (Copilot only) | Script | Stdlib private Work IQ ask cache V1; pending/failed/success requests, atomic 0600 snapshots, two independent local-midnight boundaries (DST-safe). M365 wrapper commands read cache only; no shell MCP, Google fallback, or polling. |
+| `forge-calendar-m365.py` (Copilot only) | Script | Stdlib private Work IQ cache V1; deterministic structured-page validation/normalization, legacy snapshot provenance, pending/failed/success requests, atomic 0600 snapshots, two independent local-midnight boundaries (DST-safe). No shell MCP, Google fallback, or polling. |
 | `forge-template.sh` | Script | Shared-template scaffold, capture, index and metadata validation (`new`, `add`, `index`, `check`). Uses configured `VAULT_PATH`; vault writes belong to Keeper. Installed by both adapters. |
 | `forge-classify-friction.sh` | Script | Keyword router: friction shape → pattern slug + action-ref. Powers the Refiner's `append-friction` handoff |
 | `forge-cost-snapshot.sh` | Script | Reads transcript metrics, emits `suggest_compact: true/false` for proactive `/compact` discipline |
@@ -77,11 +77,17 @@ Copilot's central agent protocol is packaged from
 `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md` by the
 existing reference-copy installer rule; entry/exit skills, Keeper, and wellness
 load that installed path. Petra alone refreshes once at entry/exit or explicit
-manual request: persistent request before actual installed Work IQ `ask`, exact
-ID/window, safe stdin import, generic failure on denial. Keeper/wellness consume
+manual request: persistent request before structured installed Work IQ `fetch`,
+exact ID/window, deterministic `m365-fetch-next` validation before continuations,
+safe `m365-import-workiq` stdin import, precise generic failures. At most 50 pages;
+wrong-scope/cyclic/unfinished chains fail closed. Normalization supports the route's
+UTC timestamps, truncates beyond microseconds and rejects collapsed intervals.
+V1 reads legacy `workiq-ask` snapshots; pending/failure preserves their provenance,
+and successful structured import atomically replaces it with `workiq-fetch`.
+Keeper/wellness consume
 only, preventing duplicate MCP calls. Onboarding offers `gws`/`m365`/Off and
-requires intentional ask/title-cache consent; source capability is not activation.
-No attendees/descriptions/other calendars, writes, Graph/custom OAuth, fallback,
+requires explicit calendar-read/title-cache consent; source capability is not activation.
+No attendees/descriptions/other calendars, writes, direct Graph client/custom OAuth, fallback,
 or polling. MCP data is untrusted; advisory coverage never verifies free blocks,
 default-calendar identity, recurrence, or backend freshness. Event persistence
 is private cache only, never authored notes/source/fixtures/memory.

@@ -58,6 +58,17 @@ Triggered when the startup check returns `NO_PREFS`, setup is incomplete, or the
 
 Load `references/onboarding.md` for the full flow.
 
+### Calendar-only setup
+
+When the user says "set up calendar awareness", "enable calendar awareness",
+or asks to change calendar provider, resolve and read fresh preferences first.
+If storage is consented and `wellness_onboarding_complete: true`, load
+`references/onboarding.md` and run **question 5 only**. Preserve all unrelated
+preferences, onboarding flags, runtime timestamps, strikes, and monitor state.
+Missing or incomplete setup uses full onboarding; resolver or consent errors
+must be reported without writes or a calendar-only bypass. Off or deferral
+ends the setup without pressure, retries, or later unsolicited setup prompts.
+
 ## Break Reminders
 
 The hook (`wellness-timer.py`) injects messages into the conversation when thresholds are reached. **This is the only moment where context-rich suggestions belong** — the user hasn't decided what to do yet, so a weather note or "you haven't been outside in 4 days" can actually shape the break. After the user has acknowledged taking a break, suggestions become noise (see Break Acknowledgment).
