@@ -84,9 +84,34 @@ Branch on the result:
 - **Other error** → surface the first 1-2 lines, set OFF, point to `/gws-auth` as the most common remedy.
 - **Success** (events list or "no upcoming events") → set `calendar_enabled: true` in wellness preferences and `CALENDAR_PROVIDER=gws` in this runtime's `forge.conf`.
 
-For **m365**, load `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`. Explain intentional delegation to the installed Work IQ `ask` for today/tomorrow named agenda, titles/timings/statuses only, and private local title caching; obtain explicit consent. Show `$VAULT_PATH/_shared/calendar-cache.json*`, require an explicit matching ignore rule and untracked status, and explain 0600/symlink/unsafe-path refusal. Never silently change `.gitignore`.
+For **m365**, explain: "Forge includes M365 support, but your Work IQ connection,
+calendar consent, and private cache need setup before it can read your agenda."
+Load `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`,
+then guide the user through these steps in order:
 
-Load the actual installed Work IQ skill and exact current tool schema; absence/auth denial means OFF/unavailable, not fallback auth or provider. Only during separately authorized real setup, after consent and configuration, Petra may run the central single-refresh protocol to verify access. Source support or installation alone does not verify activation. If verification fails, leave awareness OFF and report a generic blocker; no automatic retry. Confirm `CALENDAR_PROVIDER=m365` in this runtime's `forge.conf` and `calendar_enabled: true` in the resolved preferences only with user-approved setup. Explain entry/exit/manual refresh, cache-only wellness, unverified coverage, no confirmed free blocks, and no polling.
+1. **Consent:** explain structured Work IQ `fetch` for today/tomorrow named
+   agenda, titles/timings/statuses only, and private local title caching.
+   Obtain explicit permission for this setup and its first live retrieval.
+   Declining or deferring stops here; never infer consent from installation.
+2. **Work IQ connection:** load the actual installed Work IQ skill and discover
+   the exact exposed tool schema. If missing or authentication is denied,
+   report the blocker and use only the actual skill's supported setup guidance.
+   Do not guess auth commands, probe another provider, or retry the request.
+3. **Private cache:** show the resolved full `$VAULT_PATH/_shared/calendar-cache.json`
+   destination and `_shared/calendar-cache.json*` ignore rule. Obtain permission
+   before changing the vault's `.gitignore`; verify the cache and temporary
+   siblings are ignored and untracked. Explain private 0600 writes and refusal
+   of symlink/unsafe paths. An unsafe cache blocks retrieval, not just saving.
+4. **User configuration:** with approval, set `CALENDAR_PROVIDER=m365` in the
+   active runtime's `forge.conf` and `calendar_enabled: true` in the freshly
+   resolved consented preferences. Preserve other settings. This prepares
+   retrieval; it is not yet evidence of a working calendar connection.
+5. **Verify retrieval:** Petra runs the central single-refresh protocol once,
+   then checks successful import and current `m365-status` before reporting
+   calendar awareness as usable. On tool/cache/refresh failure, leave awareness
+   OFF and report a generic blocker; no automatic retry or false success.
+   Explain entry/exit/manual refresh, cache-only wellness, unverified coverage,
+   no confirmed free blocks, and no polling. Never put event data in vault notes.
 
 For **Off**, set `calendar_enabled: false` and remove `CALENDAR_PROVIDER` (or leave it unset). These are setup instructions, not authorization to configure, query, or populate a real cache during source work.
 

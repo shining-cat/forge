@@ -12,9 +12,19 @@ import sys
 import tempfile
 import unicodedata
 import uuid
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 LIMIT = 1024 * 1024
-STATUSES = (None, "unknown", "busy", "tentative", "free", "cancelled", "declined")
+STATUSES = (None, "unknown", "busy", "tentative", "free", "cancelled", "declined",
+            "oof", "workingElsewhere")
+FIELDS = "subject,start,end,showAs,isAllDay,isCancelled,responseStatus"
+REASONS = (None, "ask-failed", "fetch-failed", "incomplete-fetch", "invalid-import")
+
+
+class FetchFailure(ValueError):
+    def __init__(self, reason="fetch-failed"):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def require(condition):
@@ -59,6 +69,97 @@ def events_valid(events, window):
     return sorted(normalized, key=lambda event: iso(event["start"]))
 
 
+def workiq_url(window):
+    return "/me/calendarView?" + urlencode(dict(
+        startDateTime=window["start"], endDateTime=window["end"],
+        **{"$select": FIELDS, "$top": 50}))
+
+
+def workiq_link(url, window):
+    try:
+        require(isinstance(url, str) and all(32 < ord(char) < 127 for char in url))
+        parts = urlsplit(url)
+        require(not parts.fragment and not parts.username and not parts.password and not parts.port)
+        path = parts.path
+        if parts.scheme or parts.netloc:
+            require(parts.scheme == "https" and parts.netloc == "graph.microsoft.com")
+            require(path == "/v1.0/me/calendarView")
+            path = path.removeprefix("/v1.0")
+        require(path == "/me/calendarView")
+        query = parse_qs(parts.query, keep_blank_values=True, strict_parsing=True)
+        require(set(query) >= {"startDateTime", "endDateTime", "$select", "$top"} and
+                set(query) <= {"startDateTime", "endDateTime", "$select", "$top",
+                               "$skiptoken", "$skip"} and all(len(values) == 1 for values in query.values()))
+        require(iso(query["startDateTime"][0]) == iso(window["start"]) and
+                iso(query["endDateTime"][0]) == iso(window["end"]) and
+                query["$select"] == [FIELDS] and query["$top"] == ["50"])
+        # Preserve the opaque query verbatim; parsing above is validation only.
+        return path + "?" + parts.query
+    except (ValueError, TypeError, KeyError):
+        raise FetchFailure("incomplete-fetch") from None
+
+
+def workiq_time(value):
+    require(isinstance(value, dict) and value.get("timeZone") == "UTC")
+    text = value.get("dateTime")
+    require(isinstance(text, str))
+    stamp = iso(text if re.search(r"(?:Z|[+-]\d\d:\d\d)$", text) else text + "Z")
+    require(stamp.utcoffset() == dt.timedelta(0))
+    return stamp.isoformat()
+
+
+def workiq_events(pages, window, final):
+    require(isinstance(pages, list) and bool(pages))
+    if len(pages) > 50:
+        raise FetchFailure("incomplete-fetch")
+    expected, seen, events = workiq_url(window), set(), []
+    for page in pages:
+        require(isinstance(page, dict))
+        url = page.get("entity_url")
+        if expected is None or not isinstance(url, str) or url != expected or url in seen:
+            raise FetchFailure("incomplete-fetch")
+        seen.add(url)
+        response = page.get("response")
+        require(isinstance(response, dict))
+        if "error" in response:
+            raise FetchFailure()
+        results = response.get("results")
+        require(isinstance(results, list) and len(results) == 1 and isinstance(results[0], dict))
+        result = results[0]
+        body = result.get("data")
+        if type(result.get("statusCode")) is not int or result["statusCode"] != 200 or "error" in result:
+            raise FetchFailure()
+        require(isinstance(body, dict))
+        if "error" in body:
+            raise FetchFailure()
+        records = body.get("value")
+        require(isinstance(records, list) and len(events) + len(records) <= 1000)
+        for record in records:
+            require(isinstance(record, dict))
+            cancelled, all_day = record.get("isCancelled"), record.get("isAllDay")
+            require((cancelled is None or type(cancelled) is bool) and
+                    (all_day is None or type(all_day) is bool))
+            response_status = record.get("responseStatus")
+            require(response_status is None or isinstance(response_status, dict))
+            response_value = response_status.get("response") if response_status is not None else None
+            require(response_value in (None, "none", "organizer", "tentativelyAccepted",
+                                       "accepted", "declined", "notResponded"))
+            show_as = record.get("showAs")
+            require(show_as in (None, "unknown", "free", "tentative", "busy", "oof", "workingElsewhere"))
+            status = ("cancelled" if cancelled else "declined" if response_value == "declined"
+                      else show_as if cancelled is False and response_value is not None else "unknown")
+            events.append(dict(start=workiq_time(record.get("start")),
+                               end=workiq_time(record.get("end")), title=record.get("subject"),
+                               status=status, all_day=all_day))
+        link = body.get("@odata.nextLink")
+        expected = workiq_link(link, window) if link is not None else None
+        if expected in seen:
+            raise FetchFailure("incomplete-fetch")
+    if expected is not None and (final or len(pages) == 50):
+        raise FetchFailure("incomplete-fetch")
+    return events_valid(events, window), expected
+
+
 def decode(raw):
     require(len(raw) <= LIMIT)
     def unique(pairs):
@@ -96,13 +197,13 @@ def safe_path(vault):
 
 def read(path):
     if not path.exists():
-        return dict(version=1, provider="workiq-ask", last_valid_snapshot=None, refresh_state=None)
+        return dict(version=1, provider="workiq-fetch", last_valid_snapshot=None, refresh_state=None)
     with path.open("rb") as stream:
         data = decode(stream.read(LIMIT + 1))
     require(isinstance(data, dict) and set(data) == {
         "version", "provider", "last_valid_snapshot", "refresh_state"} and
             type(data.get("version")) is int and data.get("version") == 1 and
-            data.get("provider") == "workiq-ask")
+            data.get("provider") in ("workiq-ask", "workiq-fetch"))
     state, snapshot = data.get("refresh_state"), data.get("last_valid_snapshot")
     require(isinstance(state, dict) and state.get("status") in ("pending", "failed", "success"))
     require(set(state) == {"status", "request_id", "requested_at", "window", "completed_at", "reason"})
@@ -110,7 +211,7 @@ def read(path):
             re.fullmatch(r"[0-9a-f]{32}", state["request_id"]))
     iso(state.get("requested_at"))
     window_valid(state.get("window"))
-    require(state.get("reason") in (None, "ask-failed", "invalid-import"))
+    require(state.get("reason") in REASONS)
     if state.get("completed_at") is not None:
         iso(state["completed_at"])
     require((state["status"] == "pending") == (state["completed_at"] is None))
@@ -179,12 +280,14 @@ def update(path, data, command, args):
         data["refresh_state"] = state
         write(path, data)
         return dict(request_id=state["request_id"], window=state["window"],
-                    requested_at=now, **timing(data, iso(now)))
+                    requested_at=now, entity_url=workiq_url(state["window"]), **timing(data, iso(now)))
     state = data["refresh_state"]
     require(state is not None and state["status"] == "pending")
     if command == "m365-failed":
-        require(len(args) == 1 and args[0] == state["request_id"])
-        state.update(status="failed", completed_at=now, reason="ask-failed")
+        require(len(args) in (1, 2) and args[0] == state["request_id"])
+        reason = args[1] if len(args) == 2 else "fetch-failed"
+        require(reason in ("fetch-failed", "incomplete-fetch", "invalid-import"))
+        state.update(status="failed", completed_at=now, reason=reason)
     else:
         try:
             payload = decode(sys.stdin.buffer.read(LIMIT + 1))
@@ -194,15 +297,23 @@ def update(path, data, command, args):
                 raise RuntimeError("late request")
             require(payload.get("request_id") == state["request_id"] and
                     payload.get("window") == state["window"] == local_window(clock()))
-            events = events_valid(payload.get("events"), state["window"])
+            if command in ("m365-fetch-next", "m365-import-workiq"):
+                events, next_url = workiq_events(payload.get("pages"), state["window"],
+                                                final=command == "m365-import-workiq")
+                if command == "m365-fetch-next":
+                    return dict(entity_url=next_url)
+            else:
+                events = events_valid(payload.get("events"), state["window"])
             snapshot = dict(window=state["window"], retrieved_at=now,
                             coverage="unverified", events=events)
             require(len(json.dumps(dict(data, last_valid_snapshot=snapshot)).encode()) <= LIMIT - 1024)
-        except (ValueError, TypeError, KeyError, RecursionError):
-            state.update(status="failed", completed_at=now, reason="invalid-import")
+        except (ValueError, TypeError, KeyError, RecursionError) as error:
+            state.update(status="failed", completed_at=now,
+                         reason=error.reason if isinstance(error, FetchFailure) else "invalid-import")
             write(path, data)
             raise ValueError("invalid import")
         data["last_valid_snapshot"] = snapshot
+        data["provider"] = "workiq-fetch" if command == "m365-import-workiq" else "workiq-ask"
         state.update(status="success", completed_at=now, reason=None)
     write(path, data)
     return dict(refresh_state=state, coverage="unverified")
@@ -212,6 +323,7 @@ def main():
     try:
         command, *args = sys.argv[1:]
         require(command in ("m365-refresh-request", "m365-import", "m365-failed",
+                            "m365-fetch-next", "m365-import-workiq",
                             "m365-status", "cache-agenda", "entry-fetch", "delta-check",
                             "next-meeting", "in-meeting", "reset"))
         path = safe_path(Path(os.environ["VAULT_PATH"]))

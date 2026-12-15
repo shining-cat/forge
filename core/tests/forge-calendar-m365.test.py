@@ -16,6 +16,7 @@ import textwrap
 import time
 import unittest
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "adapters/copilot-cli/scripts"
@@ -86,6 +87,129 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return payload
 
+    def workiq_url(self, request):
+        return "/me/calendarView?" + urlencode(dict(
+            startDateTime=request["window"]["start"], endDateTime=request["window"]["end"],
+            **{"$select": "subject,start,end,showAs,isAllDay,isCancelled,responseStatus", "$top": 50}))
+
+    def workiq_event(self, event):
+        return dict(subject=event["title"], showAs=event["status"], isAllDay=event["all_day"],
+                    isCancelled=False, responseStatus={"response": "accepted"},
+                    **{key: dict(dateTime=m.iso(event[key]).astimezone(dt.timezone.utc)
+                                 .strftime("%Y-%m-%dT%H:%M:%S.%f") + "7", timeZone="UTC")
+                       for key in ("start", "end")})
+
+    def workiq_page(self, url, events, next_link=None):
+        data = {"value": events}
+        if next_link is not None:
+            data["@odata.nextLink"] = next_link
+        return dict(entity_url=url, response={"results": [{"statusCode": 200, "data": data}]})
+
+    def workiq_payload(self, request, events):
+        return dict(request_id=request["request_id"], window=request["window"],
+                    pages=[self.workiq_page(self.workiq_url(request), events)])
+
+    def test_workiq_normalization_and_classification(self):
+        for fields, expected in (({}, "busy"), ({"isCancelled": True}, "cancelled"),
+                                 ({"responseStatus": {"response": "declined"}}, "declined"),
+                                 ({"showAs": "oof"}, "oof"),
+                                 ({"showAs": "workingElsewhere"}, "workingElsewhere"),
+                                 ({"isCancelled": None}, "unknown"),
+                                 ({"responseStatus": None}, "unknown"),
+                                 ({"isAllDay": None}, "busy"), ({"isAllDay": True}, "busy")):
+            with self.subTest(fields=fields):
+                request = self.request()
+                self.assertEqual(request["entity_url"], self.workiq_url(request))
+                event = self.event()
+                raw = dict(self.workiq_event(event), **fields)
+                result = self.cli("m365-import-workiq", self.workiq_payload(request, [raw]))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                data = json.loads(self.cache.read_text())
+                normalized = data["last_valid_snapshot"]["events"][0]
+                self.assertEqual(m.iso(normalized["start"]), m.iso(event["start"]))
+                self.assertEqual(normalized["status"], expected)
+                self.assertEqual(normalized["all_day"], raw["isAllDay"])
+                self.assertEqual(data["provider"], "workiq-fetch")
+                self.assertEqual(bool(self.cli("in-meeting").stdout),
+                                 expected == "busy" and raw["isAllDay"] is False)
+
+    def test_workiq_validated_page_chain(self):
+        request = self.request()
+        url = self.workiq_url(request)
+        next_url = url + "&%24skiptoken=opaque%2Btoken"
+        payload = self.workiq_payload(request, [])
+        payload["pages"][0] = self.workiq_page(url, [], "https://graph.microsoft.com/v1.0" + next_url)
+        result = self.cli("m365-fetch-next", payload)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"entity_url": next_url})
+        self.assertEqual(json.loads(self.cache.read_text())["refresh_state"]["status"], "pending")
+        payload["pages"].append(self.workiq_page(next_url, [
+            self.workiq_event(self.event(start=8)), self.workiq_event(self.event(start=2))]))
+        self.assertEqual(json.loads(self.cli("m365-fetch-next", payload).stdout), {"entity_url": None})
+        self.assertEqual(self.cli("m365-import-workiq", payload).returncode, 0)
+        events = json.loads(self.cache.read_text())["last_valid_snapshot"]["events"]
+        self.assertLess(m.iso(events[0]["start"]), m.iso(events[1]["start"]))
+
+    def test_workiq_failure_retention_and_legacy_provenance(self):
+        self.publish([self.event()])
+        before = json.loads(self.cache.read_text())["last_valid_snapshot"]
+        for failure in ("unfinished", "cycle", "host", "window", "selection", "chain",
+                        "limit", "status", "error", "zone", "collapsed", "extra-page", "bool"):
+            with self.subTest(failure=failure):
+                request = self.request()
+                url = self.workiq_url(request)
+                payload = self.workiq_payload(request, [self.workiq_event(self.event())])
+                page = payload["pages"][0]
+                body = page["response"]["results"][0]["data"]
+                command = "m365-fetch-next"
+                if failure in ("unfinished", "cycle", "host", "window", "selection", "chain"):
+                    link = url + "&%24skiptoken=next"
+                    if failure == "cycle":
+                        link = url
+                    elif failure == "host":
+                        link = "https://example.com/v1.0" + link
+                    elif failure == "window":
+                        link = link.replace("startDateTime=", "otherStart=")
+                    elif failure == "selection":
+                        link = link.replace("subject", "attendees")
+                    body["@odata.nextLink"] = link
+                    if failure == "chain":
+                        payload["pages"].append(self.workiq_page(url + "&%24skiptoken=wrong", []))
+                    if failure == "unfinished":
+                        command = "m365-import-workiq"
+                elif failure == "limit":
+                    payload["pages"] = [self.workiq_page(
+                        url if index == 0 else url + "&%24skiptoken=" + str(index), [],
+                        url + "&%24skiptoken=" + str(index + 1)) for index in range(50)]
+                elif failure == "status":
+                    page["response"]["results"][0]["statusCode"] = 403
+                elif failure == "error":
+                    body["error"] = {"code": "synthetic"}
+                elif failure == "zone":
+                    body["value"][0]["start"]["timeZone"] = "Unsupported synthetic zone"
+                elif failure == "collapsed":
+                    stamp = body["value"][0]["start"]["dateTime"].split(".")[0]
+                    body["value"][0]["start"]["dateTime"] = stamp + ".0000001"
+                    body["value"][0]["end"]["dateTime"] = stamp + ".0000002"
+                elif failure == "extra-page":
+                    payload["pages"].append(self.workiq_page(None, []))
+                elif failure == "bool":
+                    body["value"][0]["isAllDay"] = "false"
+                result = self.cli(command, payload)
+                self.assertNotEqual(result.returncode, 0)
+                data = json.loads(self.cache.read_text())
+                self.assertEqual(data["provider"], "workiq-ask")
+                self.assertEqual(data["last_valid_snapshot"], before)
+                self.assertEqual(data["refresh_state"]["status"], "failed")
+                self.assertIn(data["refresh_state"]["reason"],
+                              ("fetch-failed", "incomplete-fetch", "invalid-import"))
+                self.unavailable()
+        request = self.request()
+        self.assertEqual(self.cli("m365-import-workiq", self.workiq_payload(request, [])).returncode, 0)
+        self.assertEqual(json.loads(self.cache.read_text())["provider"], "workiq-fetch")
+        self.publish([])
+        self.assertEqual(json.loads(self.cache.read_text())["provider"], "workiq-ask")
+
     def transport(self, token):
         # Preflight the WHOLE token before substituting any MCP-derived data.
         if not (0 < len(token) <= 65536 and len(token) % 4 == 0 and re.fullmatch(
@@ -102,12 +226,14 @@ class CalendarTests(unittest.TestCase):
         request = self.request()
         event = self.event()
         event["title"] = f"Synthetic 'quote'\n| $(touch {self.home / 'sentinel'}) `exit 9`; ${{HOME}}"
-        payload = dict(request_id=request["request_id"], window=request["window"], events=[event])
+        payload = self.workiq_payload(request, [self.workiq_event(event)])
         token = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
         result = self.transport(token)
         self.assertEqual(result.returncode, 0, result.stderr)
         snapshot = json.loads(self.cache.read_text())["last_valid_snapshot"]
-        self.assertEqual(snapshot["events"], [event])
+        expected = dict(event, **{key: m.iso(event[key]).astimezone(dt.timezone.utc).isoformat()
+                                 for key in ("start", "end")})
+        self.assertEqual(snapshot["events"], [expected])
         self.assertEqual(json.loads(self.cache.read_text())["refresh_state"]["status"], "success")
         self.assertFalse((self.home / "sentinel").exists())
         self.assertNotIn(token, result.stdout + result.stderr)
