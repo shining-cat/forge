@@ -184,9 +184,13 @@ Example response (character): "You've been at it for 35 minutes. Next micro-brea
 
 If the freshly resolved consented preferences have `calendar_enabled: true`, use `${COPILOT_HOME:-$HOME/.copilot}/scripts/forge-calendar.sh`. `CALENDAR_PROVIDER=gws` enables the existing Google route; unset/unsupported means unavailable, and configured failures are not an empty schedule.
 
-For `m365`, load `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md` and query `cache-agenda`, `next-meeting 30`, or `in-meeting` only. Wellness and its hooks never call MCP or refresh. An explicit manual refresh request goes to Petra, the sole refresh actor. Failed/pending/missing/day-expired cache is unavailable (hook stderr/nonzero); retained **STALE** records are context only and cannot defer a break. Only known timed busy/tentative meetings qualify, not unknown/all-day/multiday records. Report local retrieval age and unverified coverage; empty means none known, never confirmed free. No provider fallback.
+For `m365`, use only `next-meeting 30` or `in-meeting` for wellness timing.
+Never inspect full cache/history, print an agenda, call MCP, or refresh. Pass
+explicit refresh requests to Petra. Only known timed same-day busy/tentative
+meetings qualify. Failed, pending, missing, or expired cache cannot defer a
+break; empty output isn't verified free time. No provider fallback.
 
-- Upcoming meetings today
+- Upcoming meetings today (GWS only)
 - Time until next meeting
 - Free blocks for breaks (GWS only; M365 cannot confirm free blocks)
 

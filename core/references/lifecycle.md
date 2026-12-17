@@ -14,13 +14,22 @@
 - Checkpoint the day's work
 - Flag half-finished items
 - Note what's next tomorrow
-- **Tomorrow's calendar preview:** If calendar is enabled, check tomorrow's events and surface anything notable (early meetings, busy blocks, free stretches). Helps the user mentally prepare for the next day.
+- **Tomorrow's calendar preview:** If enabled, follow the active adapter/provider's
+  calendar protocol before deactivating Forge. Show free stretches only when
+  supported by that provider's evidence; an advisory cache does not establish them.
 - One-liner exit: *"Good day at the forge. Pick it up tomorrow."*
 
 **Rules:**
 - Suggest, never force
 - One mention if user keeps working past the time, then drop it
 - If user wraps up early, that's fine
+
+## Session calendar ordering
+
+When an adapter offers a marker-owned calendar integration, check the agenda
+after activation on entry and before deactivation on normal exit. Follow that
+adapter's consent, refresh, and presentation rules. Do not turn a status
+check, project hop, or abandoned ceremony into a new refresh.
 
 ## Weekly Retro (Fridays)
 

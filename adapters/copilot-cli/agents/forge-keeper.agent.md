@@ -69,7 +69,10 @@ Implicit acceptance is **not** validated — confirm with the user before loggin
 
 Use the supplied `project_path` for git verification; do not derive the checkout from the vault project name or substitute an older path. For wellness and calendar state, read `wellness_preferences_path` as resolved by `skills/wellness-coach/hooks/wellness_location.py`; never infer a conflicting setting from a flat legacy file or a stale checkpoint. If the dispatch omits the path, resolve it with the helper; if the supplied path is missing or the resolver fails, report the error rather than using a different file. With enabled calendar and `CALENDAR_PROVIDER=gws`, run `forge-calendar.sh entry-fetch`. Treat a failed `review-sync` as an explicit gap, not as "no review documents changed."
 
-For `CALENDAR_PROVIDER=m365`, load `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`. Petra is the sole entry/exit/manual refresh actor: Keeper must not call Work IQ, request/import/failure commands, or any fallback provider. Consume `m365-status` only via the literal installed wrapper path, and return generic availability/stale/age metadata, never titles or event records in JSON or vault notes. If Petra has not refreshed or status is failed/pending/missing/expired, report unavailable; retained **STALE** records are context only, not next-interruption evidence. Never infer confirmed free time or complete coverage.
+For `CALENDAR_PROVIDER=m365`, use only generic status supplied by Petra. If no
+status was supplied, report that Keeper did not check the calendar. Do not call
+calendar tools or Work IQ, read cache/history or legacy status commands, or
+report titles, meeting times, coverage, or free time.
 
 **Output (return as JSON only — NO prose):**
 ```json
