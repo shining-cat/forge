@@ -313,12 +313,16 @@ the source of truth for setup and lifecycle behavior.
    and requires mode 0600. With approval, set `CALENDAR_PROVIDER=m365` in
    the active runtime's `forge.conf` and `calendar_enabled: true` in the
    consented preferences resolved by `wellness_location.py`.
-3. Check that remote export is disabled (or launch with `--sync-session=off`),
-   content capture is off, and launch with `--disable-client-telemetry`.
-   Do not activate under managed policy requiring export or content capture.
+3. Follow the installed calendar protocol's operator preflight. Verify that
+   OpenTelemetry content capture is off; do not activate if it is on or
+   cannot be verified. On the intended organization-managed Copilot account,
+   an explicitly opted-in integration may leave read-only session sync and
+   Copilot client telemetry at their existing settings if organization
+   policy permits. Otherwise keep remote export off (or launch with
+   `--sync-session=off`) and launch with `--disable-client-telemetry`.
+   Do not activate if policy prevents meeting the preflight requirements.
    Selected Work IQ results can remain unencrypted in native local history,
-   without an auto-deletion guarantee. These checks are operator preflight,
-   not a Forge guarantee about effective policy, OS, or server telemetry.
+   without an auto-deletion guarantee.
 4. From the separate, fast-forwarded tooling checkout, preview
    `./install.sh --runtime copilot --with-m365-calendar-extension --dry-run`
    with the normal checkout/vault options. Apply the opt-in only with separate

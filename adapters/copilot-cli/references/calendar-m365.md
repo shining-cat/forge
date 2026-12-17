@@ -22,11 +22,24 @@ authorize installation, authentication, or an initial live read.
   `--with-m365-calendar-extension` option and loaded in the current CLI session.
   That opt-in allows selected raw Work IQ results in native local history,
   which may be unencrypted and has no automatic deletion guarantee.
-- Before activation, the operator checks remote session export is off (or
-  launches with `--sync-session=off`), content capture is off, and launches with
-  `--disable-client-telemetry`. Managed requirements for export or content
-  capture block activation. Forge cannot verify effective policy programmatically
-  or promise to suppress server-side or OS telemetry. Keep normal permissions
+- Before activation, the operator verifies that effective OpenTelemetry content
+  capture is off. If it is on or cannot be verified, do not activate.
+- For an explicitly opted-in integration on an organization-managed Copilot
+  account, the operator may leave ordinary read-only session sync and
+  Copilot-owned client telemetry at their existing settings if organization
+  policy permits calendar use with those settings. Verify that the active
+  account is the intended managed account. This exception does not authorize
+  sharing a session or enabling remote control.
+- Otherwise, keep remote session export off (or launch with
+  `--sync-session=off`) and launch with `--disable-client-telemetry`. If policy
+  prevents meeting these requirements, do not activate.
+- The bridge keeps the Work IQ response in the extension path and does not
+  return raw events as the conversational tool result. In one live
+  dummy-event probe using that path, the status receipt appeared in
+  cloud-backed history but the event title was not observed there. The probe
+  did not exercise the full production preview or measure telemetry. Forge
+  cannot verify effective organization policy programmatically or guarantee
+  what the host, operating system, or server retains. Keep normal permissions
   and authentication; no automatic login, settings changes, or bypass.
 
 ## Petra invokes; the extension presents
