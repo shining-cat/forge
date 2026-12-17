@@ -240,8 +240,9 @@ PR sync results (from step 3) are shown first, then the context summary, then th
 **Time window check:** Check for upcoming interruptions to gauge available deep-work time. The **next interruption** is the soonest of:
 - Next wellness break — if consented `wellness-preferences.json` exists (resolved via the wellness location helper; flat vault legacy is read-only), read `last_break_timestamp` from the resolved `wellness-runtime.json` and add `real_break_interval_minutes` from preferences. If either value is unavailable, report that break timing could not be determined.
 - Next calendar meeting — when the resolved preferences have `calendar_enabled: true`, branch on the active runtime's `CALENDAR_PROVIDER`. For `gws`, **MUST run** the literal absolute path to `scripts/forge-calendar.sh entry-fetch`; it fetches today's remaining events (skipping declined) and persists `last_fetch_at` for `delta-check`. Report configured GWS failures without retrying via the Google Workspace skill.
-- For `m365`, Petra **MUST load** `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md` and perform its single entry refresh (request before structured Work IQ fetch, validated pagination and deterministic Python stdin import), then read `cache-agenda`. Petra is the only refresh actor; Keeper consumes only, so pass generic refresh status, not event payloads. Display known today events/timings and uncertainty; no confirmed free/deep-work window from this advisory cache.
-- Unset/unsupported provider, missing consent, or failed/pending/expired M365 cache means calendar unavailable, not "no meetings." Never fall back to another provider. Ordinary M365 follow-up queries reuse cache; refresh only at entry/exit or on explicit manual request under the central protocol.
+- For `m365`, Petra **MUST load** `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`. Once the marker is active and the protocol's setup, consent, and opt-in gates pass, invoke `forge_calendar_entry` once with no arguments, before completing entry. Only the extension presents today's advisory block. Petra reports generic status only; neither Petra nor Keeper reads raw calendar cache/history to recreate the block or estimate a confirmed free window.
+- If a CLI session resumes an unfinished entry, use `forge_calendar_status` per the central protocol; don't start a new fetch or interrupt unrelated work. A project hop or parked-project return is not a new entry. Only an explicit manual refresh uses `forge_calendar_refresh`.
+- Unset/unsupported provider, missing consent/extension, or failed/pending/expired M365 state means calendar unavailable, not "no meetings." No alternate provider or automatic retry.
 
 **Honest reporting (never fill with false comfort):** If a check is skipped or fails for any reason — calendar API down, gws-auth scope missing, wellness prefs absent, etc. — REPORT THE GAP, never synthesize a comforting default. Wrong: *"Next interruption: nothing scheduled (haven't checked calendar)"*. Right: *"Next interruption: wellness break in 25min. Calendar not yet checked — invoking gws-calendar now."* OR *"Calendar check failed (403 — gws-auth scopes missing). Run `/gws-auth` to refresh, otherwise meeting awareness is unavailable this session."*
 
@@ -276,7 +277,8 @@ Active decisions: {count or "none"}
 Friction events: {count recent or "none"}
 Git state: {clean / N uncommitted changes}
 Copilot parallelism: {verbatim output of substrate-check}
-Next interruption: {break in Xmin / meeting "Name" in Xmin / none in sight}
+Next interruption: {break timing; GWS only: meeting name/countdown}
+M365 calendar: {generic native-tool status; omit for other providers}
 Weekly wrap: {verbatim output of `weekly-wrap-line` — usually empty, omit the line entirely when so}
 Drafts: {verbatim output of `draft-invite-line` — empty when no drafts waiting, omit the line entirely when so}
 ```
@@ -285,7 +287,8 @@ Drafts: {verbatim output of `draft-invite-line` — empty when no drafts waiting
 
 **Draft invite line (deterministic — do NOT compute it yourself).** After the Weekly-wrap line, run `/absolute/copilot/directory/scripts/forge-context.sh draft-invite-line` and render its output **verbatim**. It counts captured drafts across all `tasks/drafts/` folders and emits a one-line INVITE only when ≥1 draft is waiting; emits **nothing** when none — omit the line entirely. This surfaces drafts captured away from the desk (e.g. from mobile) so the user can PLAN a triage pass later. It is an **invite, not a trigger**: do NOT start `/forge-weekly` triage at entry — session start is for starting work, and triage is its own deliberate pass. Do not recompute or narrate the count yourself.
 
-If the next interruption is < 30 minutes, Petra notes it: *"Standup in 18 minutes — let's fetch coal, not heat anything up."*
+If a verified break or GWS meeting is < 30 minutes away, Petra can note it.
+For M365, do not derive a meeting countdown or name from the native preview.
 
 End with: `Ready when you are.`
 

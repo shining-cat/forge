@@ -75,22 +75,21 @@ the cache, retaining the lock inode for safe concurrent waiters.
 Copilot's central agent protocol is packaged from
 `adapters/copilot-cli/references/calendar-m365.md` to
 `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md` by the
-existing reference-copy installer rule; entry/exit skills, Keeper, and wellness
-load that installed path. Petra alone refreshes once at entry/exit or explicit
-manual request: persistent request before structured installed Work IQ `fetch`,
-exact ID/window, deterministic `m365-fetch-next` validation before continuations,
-safe `m365-import-workiq` stdin import, precise generic failures. At most 50 pages;
-wrong-scope/cyclic/unfinished chains fail closed. Normalization supports the route's
-UTC timestamps, truncates beyond microseconds and rejects collapsed intervals.
-V1 reads legacy `workiq-ask` snapshots; pending/failure preserves their provenance,
-and successful structured import atomically replaces it with `workiq-fetch`.
-Keeper/wellness consume
-only, preventing duplicate MCP calls. Onboarding offers `gws`/`m365`/Off and
-requires explicit calendar-read/title-cache consent; source capability is not activation.
-No attendees/descriptions/other calendars, writes, direct Graph client/custom OAuth, fallback,
-or polling. MCP data is untrusted; advisory coverage never verifies free blocks,
-default-calendar identity, recurrence, or backend freshness. Event persistence
-is private cache only, never authored notes/source/fixtures/memory.
+existing reference-copy installer rule. On opt-in entry Petra invokes
+`forge_calendar_entry` after marker activation; on normal exit she invokes
+`forge_calendar_exit` before deactivation. The extension presents today or
+tomorrow respectively. Petra does not fetch, import, or render event records
+herself. `forge_calendar_status` is read-only entry receipt lookup; ordinary
+resumes, project hops, startup, and abrupt exit do not start refreshes.
+Only an explicit manual request uses `forge_calendar_refresh`.
+
+Keeper and wellness do not fetch. Onboarding offers GWS, M365, or Off and
+requires explicit calendar-read and title-cache consent. GWS is unchanged.
+Legacy cache v1 provenance remains readable; it is not a fallback path for the
+parent. Forge-authored event storage is limited to the private cache, never
+notes/source/fixtures/memory. Separately, native host history can retain selected
+raw results under explicit operator opt-in. Advisory coverage establishes
+neither free blocks, calendar identity, recurrence, nor backend freshness.
 
 The opt-in native helper adds `calendar-cache.json.operations`, an ignored,
 untracked mode-0600 v1 ledger under the cache lock. Receipts record session, day,

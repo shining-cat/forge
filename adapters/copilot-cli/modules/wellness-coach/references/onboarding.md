@@ -106,12 +106,18 @@ then guide the user through these steps in order:
    active runtime's `forge.conf` and `calendar_enabled: true` in the freshly
    resolved consented preferences. Preserve other settings. This prepares
    retrieval; it is not yet evidence of a working calendar connection.
-5. **Verify retrieval:** Petra runs the central single-refresh protocol once,
-   then checks successful import and current `m365-status` before reporting
-   calendar awareness as usable. On tool/cache/refresh failure, leave awareness
-   OFF and report a generic blocker; no automatic retry or false success.
-   Explain entry/exit/manual refresh, cache-only wellness, unverified coverage,
-   no confirmed free blocks, and no polling. Never put event data in vault notes.
+5. **Native opt-in and privacy:** Follow the installed calendar protocol's
+   operator preflight and explicit installer opt-in before activation. This
+   allows selected raw results in unencrypted native local history. Do not
+   proceed if managed policy requires export or content capture.
+6. **Verify later:** First-run onboarding may precede activation. Mark setup
+   unverified until the current root session owns an active Forge marker and
+   the bridge is loaded. Only then, with separate approval for the live read,
+   Petra invokes the native manual refresh once and checks that the user can
+   see the native preview. Unknown prior user confirmation after restart
+   means unverified: skip entry and exit refreshes. Do not read legacy cache
+   status or retry on failure; report a generic blocker. Never put event data
+   in vault notes.
 
 For **Off**, set `calendar_enabled: false` and remove `CALENDAR_PROVIDER` (or leave it unset). These are setup instructions, not authorization to configure, query, or populate a real cache during source work.
 

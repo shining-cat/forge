@@ -296,59 +296,46 @@ Configured `gws` authentication errors are reported; they are not treated as
 an empty calendar. To opt out, set `calendar_enabled: false` and remove the
 provider setting.
 
-Copilot also supports `CALENDAR_PROVIDER=m365`: cached, read-only Work IQ data,
-never Google or network calls from shell hooks.
+### Experimental M365 calendar awareness (Copilot CLI)
 
-**Set up M365 calendar awareness:** choose Microsoft 365 in the calendar question
-during wellness onboarding. To configure it later without repeating the other
-questions, tell Forge **"set up calendar awareness"**. The guided setup will:
+Choose Microsoft 365 during wellness onboarding or say **“set up calendar
+awareness”** later. M365 is read-only; shell hooks use cached signals and
+never contact Work IQ or Google. Use the installed
+`${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md` as
+the source of truth for setup and lifecycle behavior.
 
-1. Ask you to choose a provider and consent to Work IQ agenda retrieval and
-   private local caching of meeting titles, timings, and statuses.
-2. Check the installed Work IQ skill/tools and guide you through its supported
-   connection setup if needed.
-3. Show your private cache location, request permission for the vault Git ignore
-   rule, and verify that the cache and temporary siblings are ignored/untracked.
-4. Configure this runtime's provider and calendar preference with your approval,
-   then verify one live retrieval before declaring calendar awareness usable.
+1. Consent to Work IQ calendar reads and private local caching of meeting
+   titles, timings, and classifications. Confirm supported Work IQ connection
+   setup using its installed guidance; Forge does not sign in automatically.
+2. Confirm the cache path and authorize any needed Git ignore change.
+   `_shared/calendar-cache.json*` must be ignored and untracked, including
+   the receipt ledger and temporary siblings. The helper rejects unsafe files
+   and requires mode 0600. With approval, set `CALENDAR_PROVIDER=m365` in
+   the active runtime's `forge.conf` and `calendar_enabled: true` in the
+   consented preferences resolved by `wellness_location.py`.
+3. Check that remote export is disabled (or launch with `--sync-session=off`),
+   content capture is off, and launch with `--disable-client-telemetry`.
+   Do not activate under managed policy requiring export or content capture.
+   Selected Work IQ results can remain unencrypted in native local history,
+   without an auto-deletion guarantee. These checks are operator preflight,
+   not a Forge guarantee about effective policy, OS, or server telemetry.
+4. From the separate, fast-forwarded tooling checkout, preview
+   `./install.sh --runtime copilot --with-m365-calendar-extension --dry-run`
+   with the normal checkout/vault options. Apply the opt-in only with separate
+   permission, then restart Copilot CLI and follow normal extension trust and
+   launch approval. The installer does not enable extensions, grant consent,
+   or change permissions; never copy files straight from the source checkout.
+5. Defer the first read until the current CLI session owns an active Forge
+   marker. Then, with explicit approval for a live read, use the central
+   protocol's native manual refresh. Verify that the native output appears before
+   treating the preview as usable. A `generated` receipt alone only confirms
+   the log RPC returned. If prior user confirmation is unknown after restart,
+   skip automatic entry/exit refreshes and report setup as unverified. Test
+   entry/exit separately after activation.
 
-Installing Forge supplies the capability; restarting loads it but does not
-choose a provider, grant consent, or complete user setup. Off remains a valid
-choice. Setup failures are reported, not interpreted as an empty calendar.
-
-Before use, explicitly ignore
-`_shared/calendar-cache.json*` in the vault Git repository and ensure it is
-untracked. The helper refuses unsafe paths and never edits `.gitignore`.
-`m365-refresh-request` returns request ID/window, encoded `entity_url`, and local
-clock/age, persisting pending. Fetch that URL through Work IQ, not prose `ask`.
-`m365-fetch-next` validates stdin `{request_id,window,pages:[{entity_url,response}]}`
-and returns the only permitted continuation or null before any further read.
-`m365-import-workiq` imports that same envelope after pagination ends, normalizing
-UTC timestamps and classifications deterministically. Unsupported zones and
-intervals collapsing at microsecond precision fail; at most 50 pages/1000 records.
-Legacy `m365-import` still accepts normalized `events`; its snapshot provenance is
-`workiq-ask`. A successful structured import atomically sets `workiq-fetch`;
-pending/failure preserves the old snapshot and its provenance.
-`m365-failed REQUEST_ID [REASON]` records `fetch-failed` by default, or an explicit
-`incomplete-fetch`/`invalid-import`; legacy `ask-failed` stays readable.
-`m365-status`/`cache-agenda` show
-advisory coverage and stale retained data. `complete:true` never proves completeness.
-Request/status `local_now` and `retrieval_age_seconds` measure local retrieval age
-(null before a snapshot), not backend freshness; age alone never expires the cache.
-Pending/failed/day-expired data cannot defer wellness reminders. No short TTL or
-polling exists. Petra is the sole refresh actor at entry/exit or explicit manual
-request; Keeper and wellness consume cache only. Load the installed central
-protocol at `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`
-and the actual installed Work IQ skill/current exposed tool schema. Intentional
-calendar-read and local title-cache consent are required before real setup.
-Request today/tomorrow named agenda, not availability-only; no attendees,
-descriptions, other calendars, writes, direct Graph client/custom OAuth, or provider fallback.
-Call request before MCP, retain exact ID/DST-safe window, import via safe stdin;
-denial marks generic failure, and interrupted pending already fails closed.
-All cache siblings must be private 0600; never silently edit `.gitignore`.
-Partial/empty data cannot confirm free blocks, calendar identity, or recurrence.
-These are source instructions, not installed activation or authorization to run
-setup, authentication, live queries, configuration, or cache population here.
+Off remains valid. Missing tools, permission denial, pending operations, and
+failed setup mean unavailable, not an empty day. No fallback or retry. A
+successful preview is advisory and cannot confirm free blocks or completeness.
 
 After installation, restart Copilot CLI and run `/skills reload`. Forge roles
 are available through `/agent` and the Forge entry skill is available in the
