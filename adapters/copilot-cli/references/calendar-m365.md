@@ -22,8 +22,10 @@ authorize installation, authentication, or an initial live read.
   `--with-m365-calendar-extension` option and loaded in the current CLI session.
   That opt-in allows selected raw Work IQ results in native local history,
   which may be unencrypted and has no automatic deletion guarantee.
-- Before activation, the operator verifies that effective OpenTelemetry content
-  capture is off. If it is on or cannot be verified, do not activate.
+- Copilot CLI leaves OpenTelemetry content capture off by default; no toggle is
+  needed unless local settings, the launch environment, or organization policy
+  override that default. Before activation, verify that content capture is
+  effectively off. If it is on or cannot be verified, do not activate.
 - For an explicitly opted-in integration on an organization-managed Copilot
   account, the operator may leave ordinary read-only session sync and
   Copilot-owned client telemetry at their existing settings if organization

@@ -313,9 +313,11 @@ the source of truth for setup and lifecycle behavior.
    and requires mode 0600. With approval, set `CALENDAR_PROVIDER=m365` in
    the active runtime's `forge.conf` and `calendar_enabled: true` in the
    consented preferences resolved by `wellness_location.py`.
-3. Follow the installed calendar protocol's operator preflight. Verify that
-   OpenTelemetry content capture is off; do not activate if it is on or
-   cannot be verified. On the intended organization-managed Copilot account,
+3. Follow the installed calendar protocol's operator preflight. OpenTelemetry
+   content capture is off by default; no toggle is needed unless local settings,
+   the launch environment, or organization policy override that default. Do not
+   activate if capture is on or its effective state cannot be verified.
+   On the intended organization-managed Copilot account,
    an explicitly opted-in integration may leave read-only session sync and
    Copilot client telemetry at their existing settings if organization
    policy permits. Otherwise keep remote export off (or launch with
