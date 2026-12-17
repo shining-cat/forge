@@ -3,11 +3,13 @@
 import contextlib
 import base64
 import datetime as dt
+import fcntl
 import importlib.util
 import io
 import json
 import os
 import re
+import select
 from pathlib import Path
 import subprocess
 import sys
@@ -44,6 +46,7 @@ class CalendarTests(unittest.TestCase):
         self.git("init", "-q")
         (self.vault / ".gitignore").write_text("_shared/calendar-cache.json*\n")
         self.cache = self.shared / "calendar-cache.json"
+        self.ledger = self.cache.with_suffix(".json.operations")
         copilot = self.home / "copilot"
         copilot.mkdir()
         (copilot / "scripts").symlink_to(SCRIPTS, target_is_directory=True)
@@ -51,7 +54,8 @@ class CalendarTests(unittest.TestCase):
         hooks.mkdir(parents=True)
         (hooks / "wellness_location.py").symlink_to(HOOKS / "wellness_location.py")
         conf = copilot / "forge.conf"
-        conf.write_text(f"VAULT_PATH={self.vault}\nCALENDAR_PROVIDER=m365\n")
+        conf.write_text(f"VAULT_PATH={self.vault}\nCALENDAR_PROVIDER=m365\n"
+                        "CALENDAR_NATIVE_HISTORY_ALLOWED=true\n")
         self.env = patch.dict(os.environ, HOME=str(self.home), FAKEHOME=str(self.home),
                               COPILOT_HOME=str(copilot), FORGE_CONF_OVERRIDE=str(conf))
         self.env.start()
@@ -108,6 +112,201 @@ class CalendarTests(unittest.TestCase):
     def workiq_payload(self, request, events):
         return dict(request_id=request["request_id"], window=request["window"],
                     pages=[self.workiq_page(self.workiq_url(request), events)])
+
+    def native(self, action, purpose="entry", *args, payload=None, session="session-1"):
+        result = self.cli("m365-native-" + action, payload, purpose, session, *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def identity(self, claim):
+        return claim["operation_id"], claim["request_id"]
+
+    def test_native_claim_race_replay_and_reset(self):
+        command = ["bash", str(SCRIPTS / "forge-calendar.sh"), "m365-native-claim", "entry", "session-1"]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as first:
+            second = self.native("claim")
+            output, error = first.communicate(timeout=10)
+        self.assertEqual(first.returncode, 0, error)
+        winner, replay = sorted((json.loads(output), second), key=lambda claim: claim["duplicate"])
+        self.assertFalse(winner["duplicate"])
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(self.identity(winner), self.identity(replay))
+        self.assertNotIn("entity_url", replay)
+        self.assertEqual(self.ledger.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.cli("reset").returncode, 0)
+        self.assertEqual(self.native("claim")["status"], "unavailable")
+        issued = m.clock().isoformat()
+        manual = self.native("claim", "manual", "call-1", issued)
+        self.assertEqual(self.identity(self.native("claim", "manual", "call-1", issued)), self.identity(manual))
+
+    def test_native_cancel_import_lock_order(self):
+        observe_lock = """
+import fcntl, runpy, sys
+flock = fcntl.flock
+def observe(fd, operation):
+    try:
+        return flock(fd, operation | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("contended", file=sys.stderr, flush=True)
+        return flock(fd, operation)
+fcntl.flock = observe
+runpy.run_path(sys.argv.pop(1), run_name="__main__")
+"""
+        for purpose, first, first_status, second, second_status in (
+                ("entry", "cancel", "interrupted", "import", "receipt-not-pending"),
+                ("exit", "import", "success", "cancel", "already_committed")):
+            with self.subTest(first=first):
+                claim = self.native("claim", purpose)
+                ids = self.identity(claim)
+                payload = self.workiq_payload(claim, [])
+                command = [sys.executable, "-c", observe_lock, str(SCRIPTS / "forge-calendar-m365.py"),
+                           "m365-native-" + second,
+                           purpose, "session-1", *ids]
+                with self.cache.with_suffix(".json.lock").open() as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=dict(os.environ, VAULT_PATH=str(self.vault))) as worker:
+                        try:
+                            self.assertTrue(select.select([worker.stderr], [], [], 5)[0])
+                            self.assertEqual(worker.stderr.readline().strip(), "contended")
+                            stdin = io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode()))
+                            with patch.object(sys, "stdin", stdin):
+                                winner = m.native_update(self.cache, m.read(self.cache), "m365-native-" + first,
+                                                         [purpose, "session-1", *ids])
+                            self.assertEqual(winner["status"], first_status)
+                        finally:
+                            fcntl.flock(lock, fcntl.LOCK_UN)
+                        output, error = worker.communicate(json.dumps(payload) if second == "import" else None,
+                                                           timeout=10)
+                self.assertEqual(worker.returncode, 0, error)
+                self.assertEqual(json.loads(output)["status"], second_status)
+                self.assertEqual(json.loads(self.ledger.read_text())["operations"][-1]["status"], first_status)
+                expected = "success" if first == "import" else "failed"
+                self.assertEqual(json.loads(self.cache.read_text())["refresh_state"]["status"], expected)
+
+    def test_native_supersession_ownership_and_paging(self):
+        old = self.native("claim")
+        current = self.native("claim", "exit")
+        ids = self.identity(current)
+        before = self.cache.read_bytes(), self.ledger.read_bytes()
+        self.assertEqual(self.native("failed", "entry", *self.identity(old), "fetch")["status"],
+                         "superseded")
+        bad = self.cli("m365-native-cancel", None, "exit", "wrong-session", *ids)
+        self.assertNotEqual(bad.returncode, 0)
+        late = self.native("import", "exit", *ids, payload=self.workiq_payload(old, []))
+        self.assertEqual(late["status"], "request-mismatch")
+        self.assertEqual((self.cache.read_bytes(), self.ledger.read_bytes()), before)
+        payload = self.workiq_payload(current, [])
+        for legacy in ("m365-fetch-next", "m365-import-workiq", "m365-failed"):
+            result = self.cli(legacy, payload, current["request_id"])
+            self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.cache.read_bytes(), self.ledger.read_bytes()), before)
+        url = payload["pages"][0]["entity_url"]
+        next_url = url + "&%24skiptoken=opaque%2Btoken"
+        payload["pages"] = [self.workiq_page(url, [], next_url)]
+        self.assertEqual(self.native("next", "exit", *ids, payload=payload)["entity_url"], next_url)
+        result = self.native("import", "exit", *ids, payload=payload)
+        self.assertEqual((result["status"], result["reason"]), ("failed", "paging"))
+
+    def test_native_insight_sanitizes_and_presents_only_matching_snapshot(self):
+        claim = self.native("claim", "exit")
+        ids = self.identity(claim)
+        today = m.iso(claim["window"]["start"]).date()
+        tomorrow = dt.datetime.combine(today + dt.timedelta(days=1), dt.time()).astimezone()
+        start = dt.datetime.combine(today, dt.time(23, 30)).astimezone()
+        end = tomorrow + dt.timedelta(minutes=30)
+        event = dict(start=start.isoformat(), end=end.isoformat(), title="<tag>\nSubject",
+                     status="oof", all_day=None)
+        events = [self.workiq_event(event), self.workiq_event(dict(event, all_day=True, status="free")),
+                  dict(self.workiq_event(dict(event, title="Hidden")), isCancelled=True)]
+        result = self.native("import", "exit", *ids, payload=self.workiq_payload(claim, events))
+        self.assertEqual(result["status"], "success")
+        insight = self.native("insight", "exit", *ids)
+        self.assertEqual(insight["day"], tomorrow.date().isoformat())
+        for text in ("coverage unverified", r"\<tag\> Subject", "23:30", "00:30",
+                     "all-day unknown", "[oof]", "All day [free]"):
+            self.assertIn(text, insight["block"])
+        self.assertNotIn("Hidden", insight["block"])
+        self.assertEqual(self.native("presentation", "exit", *ids, "generated")["presentation"], "generated")
+        replay = self.native("claim", "exit")
+        self.assertEqual(replay["status"], "already-generated")
+        self.native("claim", "manual", "call-next", m.clock().isoformat())
+        self.assertEqual(self.native("insight", "exit", *ids)["status"], "superseded")
+
+    def test_native_receipt_fail_closed_on_capacity_and_partial_writes(self):
+        data = m.read(self.cache)
+        original = m.write
+
+        def fail_cache(path, data, **kwargs):
+            if path == self.cache:
+                raise OSError("synthetic cache write failure")
+            original(path, data, **kwargs)
+
+        with patch.object(m, "write", side_effect=fail_cache), self.assertRaises(OSError):
+            m.native_update(self.cache, data, "m365-native-claim", ["entry", "session-1"])
+        self.assertEqual(self.native("claim")["status"], "unavailable")
+        ledger = json.loads(self.ledger.read_text())
+        seed = ledger["operations"][0]
+        ledger["operations"] += [dict(seed, session_id=f"other-{i}", request_id=f"{i:032x}")
+                                  for i in range(127)]
+        self.ledger.write_text(json.dumps(ledger))
+        before = self.ledger.read_bytes()
+        self.assertNotEqual(self.cli("m365-native-claim", None, "exit", "session-1").returncode, 0)
+        self.assertEqual(self.ledger.read_bytes(), before)
+        self.ledger.write_text('{"version":1,"operations":[{}]}')
+        self.assertNotEqual(self.cli("m365-native-claim", None, "exit", "session-1").returncode, 0)
+
+    def test_native_claim_reserves_terminal_ledger_bytes(self):
+        self.native("claim")
+        ledger = json.loads(self.ledger.read_text())
+        seed = dict(ledger["operations"][0], operation_id="o" * 128)
+        ledger["operations"] = [dict(seed, session_id=str(i).zfill(128), request_id=f"{i:032x}")
+                                for i in range(120)]
+        raw = json.dumps(ledger).encode()
+        self.assertLess(len(raw) + 600, m.RECEIPT_LIMIT)
+        self.assertGreater(len(raw) + 120 * 64, m.RECEIPT_LIMIT)
+        self.ledger.write_bytes(raw)
+        self.assertNotEqual(self.cli("m365-native-claim", None, "exit", "session-1").returncode, 0)
+        self.assertEqual(self.ledger.read_bytes(), raw)
+
+    def test_native_cache_first_crash_does_not_promote_pending_receipt(self):
+        claim = self.native("claim")
+        ids = self.identity(claim)
+        pending = self.ledger.read_bytes()
+        self.native("import", "entry", *ids, payload=self.workiq_payload(claim, []))
+        self.ledger.write_bytes(pending)
+        self.assertEqual(self.native("claim")["status"], "unavailable")
+        self.assertEqual(self.native("cancel", "entry", *ids)["status"], "already_committed")
+        self.assertEqual(self.native("insight", "entry", *ids)["status"], "unavailable")
+        self.assertEqual(self.ledger.read_bytes(), pending)
+
+    def test_native_expiry_and_pruning(self):
+        past = dt.datetime.combine(self.now.date() - dt.timedelta(days=3), dt.time(12)).astimezone()
+        manual = ["manual", "session-1", "old-call", past.isoformat()]
+        with patch.object(m, "clock", return_value=past):
+            m.native_update(self.cache, m.read(self.cache), "m365-native-claim", manual)
+            old = m.native_update(self.cache, m.read(self.cache), "m365-native-claim",
+                                  ["entry", "session-1"])
+        self.assertEqual(self.native("cancel", "entry", *self.identity(old))["status"], "expired")
+        current = self.native("claim")
+        self.assertFalse(current["duplicate"])
+        self.native("claim", "exit")
+        self.assertNotIn(old["request_id"], self.ledger.read_text())
+        self.assertNotIn("old-call", self.ledger.read_text())
+        self.assertEqual(self.native("claim", manual[0], *manual[2:])["status"], "expired")
+        self.assertNotEqual(self.cli("m365-native-claim", None, *manual[:-1]).returncode, 0)
+
+    def test_native_requires_consent_and_ignored_receipt(self):
+        prefs = location.file_path("wellness-preferences.json")
+        prefs.write_text('{"calendar_enabled":"true"}')
+        self.assertEqual(self.native("claim"), {"status": "disabled"})
+        prefs.write_text('{"calendar_enabled":true}')
+        ignore = self.vault / ".gitignore"
+        ignore.write_text("_shared/calendar-cache.json*\n!_shared/calendar-cache.json.operations.tmp?*\n")
+        self.assertNotEqual(self.cli("m365-native-claim", None, "entry", "session-1").returncode, 0)
+        self.assertFalse(self.ledger.exists())
+        self.assertFalse(self.cache.exists())
 
     def test_workiq_normalization_and_classification(self):
         for fields, expected in (({}, "busy"), ({"isCancelled": True}, "cancelled"),

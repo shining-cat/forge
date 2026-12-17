@@ -92,6 +92,30 @@ or polling. MCP data is untrusted; advisory coverage never verifies free blocks,
 default-calendar identity, recurrence, or backend freshness. Event persistence
 is private cache only, never authored notes/source/fixtures/memory.
 
+The opt-in native helper adds `calendar-cache.json.operations`, an ignored,
+untracked mode-0600 v1 ledger under the cache lock. Receipts record session, day,
+purpose, operation/request IDs, status/reason, timestamps, and presentation,
+not events. Pruning keeps today's records, the cache owner, and manual receipts
+for at least 48 hours. Corruption or capacity (128 records/64 KiB) blocks claims.
+`reset` keeps the ledger and lock. The pending receipt precedes the pending
+cache write; the cache commit precedes the terminal receipt. Neither write gap
+allows a replay fetch or promotion of a pending receipt.
+
+The native wrapper is M365-only and requires current storage consent, calendar
+enabled, and `CALENDAR_NATIVE_HISTORY_ALLOWED=true`. All `m365-native-*` calls
+take trusted `purpose session` arguments; `claim` also takes a native tool-call
+ID and the original host `external_tool.requested` timestamp for manual
+refresh. The bridge must deny missing or ambiguous proof, not use a new
+event's time for a replay. The helper rejects proof outside the current local
+day or 48-hour window. A new claim returns the request/window/entity URL;
+duplicate claims never return a fetch URL. Other commands take operation and
+request IDs. `next` and `import` validate bounded Work IQ pages on stdin;
+`failed` accepts a generic stage, and `cancel` records `interrupted` only
+for an owned pending request, or returns `already_committed` if import won.
+`insight` alone returns an advisory sanitized agenda from a matching current
+success (today, or tomorrow for exit). `presentation` records `generated` or
+`failed`, not user-visible delivery. These helpers do not fetch or render.
+
 ### Where components live
 
 | Location | Content |
