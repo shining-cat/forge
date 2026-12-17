@@ -19,9 +19,10 @@ LIMIT = 1024 * 1024
 STATUSES = (None, "unknown", "busy", "tentative", "free", "cancelled", "declined",
             "oof", "workingElsewhere")
 FIELDS = "subject,start,end,showAs,isAllDay,isCancelled,responseStatus"
+NATIVE_FIELDS = set(FIELDS.split(",")) | {"id", "etag", "@odata.etag", "@odata.type"}
 REASONS = (None, "ask-failed", "fetch-failed", "incomplete-fetch", "invalid-import")
 NATIVE = tuple("m365-native-" + action for action in
-               ("claim", "next", "import", "failed", "cancel", "insight", "presentation"))
+               ("guard", "lookup", "claim", "next", "import", "failed", "cancel", "insight", "presentation"))
 RECEIPT_LIMIT = 64 * 1024
 MANUAL_PROOF_AGE = dt.timedelta(hours=48)
 PURPOSES = ("entry", "exit", "manual")
@@ -117,7 +118,7 @@ def workiq_time(value):
     return stamp.isoformat()
 
 
-def workiq_events(pages, window, final):
+def workiq_events(pages, window, final, native=False):
     require(isinstance(pages, list) and bool(pages))
     if len(pages) > 50:
         raise FetchFailure("incomplete-fetch")
@@ -129,8 +130,15 @@ def workiq_events(pages, window, final):
             raise FetchFailure("incomplete-fetch")
         seen.add(url)
         response = page.get("response")
+        if native:
+            require(("response" in page) != ("response_json" in page))
+            if "response_json" in page:
+                require(isinstance(page["response_json"], str))
+                response = decode(page["response_json"])
+            if isinstance(response, list):
+                response = {"results": response}
         require(isinstance(response, dict))
-        if "error" in response:
+        if "error" in response or (native and response.get("isError") is True):
             raise FetchFailure()
         results = response.get("results")
         require(isinstance(results, list) and len(results) == 1 and isinstance(results[0], dict))
@@ -143,13 +151,19 @@ def workiq_events(pages, window, final):
             raise FetchFailure()
         records = body.get("value")
         require(isinstance(records, list) and len(events) + len(records) <= 1000)
+        require(not native or len(records) <= 50)
         for record in records:
             require(isinstance(record, dict))
+            if native:
+                require(set(record) <= NATIVE_FIELDS)
+                for key in ("start", "end"):
+                    require(isinstance(record.get(key), dict) and set(record[key]) <= {"dateTime", "timeZone"})
             cancelled, all_day = record.get("isCancelled"), record.get("isAllDay")
             require((cancelled is None or type(cancelled) is bool) and
                     (all_day is None or type(all_day) is bool))
             response_status = record.get("responseStatus")
             require(response_status is None or isinstance(response_status, dict))
+            require(not native or response_status is None or set(response_status) <= {"response", "time"})
             response_value = response_status.get("response") if response_status is not None else None
             require(response_value in (None, "none", "organizer", "tentativelyAccepted",
                                        "accepted", "declined", "notResponded"))
@@ -170,7 +184,7 @@ def workiq_events(pages, window, final):
 
 
 def decode(raw):
-    require(len(raw) <= LIMIT)
+    require(len(raw.encode() if isinstance(raw, str) else raw) <= LIMIT)
     def unique(pairs):
         require(len(dict(pairs)) == len(pairs))
         return dict(pairs)
@@ -319,7 +333,7 @@ def read_receipts(path):
         if completed is not None:
             iso(completed)
         require(presentation == "none" or
-                (status == "success" and presentation in ("generated", "failed")))
+                (status == "success" and presentation in ("started", "generated", "failed")))
         reasons = {"pending": (None,), "success": ("presentation",) if presentation == "failed"
                    else (None,), "failed": FAILURES, "interrupted": ("interrupted",)}
         require(reason in reasons[status])
@@ -407,6 +421,14 @@ def native_update(path, data, command, args):
     action = command.removeprefix("m365-native-")
     purpose, session, *identifiers = args
     require(purpose in PURPOSES and token(session))
+    if action == "lookup":
+        require(not identifiers)
+        receipt = next((item for item in receipts if (item["session_id"], item["purpose"],
+                        item["local_day"]) == (session, purpose, day)), None)
+        if receipt is None:
+            return dict(status="unavailable")
+        status = native_status(data, receipt, matching_state(data, receipt, now))
+        return dict(receipt_status(receipt, status), request_id=receipt["request_id"])
     if action == "claim":
         require(len(identifiers) == (2 if purpose == "manual" else 0))
         operation = identifiers[0] if identifiers else uuid.uuid4().hex
@@ -434,7 +456,7 @@ def native_update(path, data, command, args):
         receipts.append(receipt)
         # Reserve growth for completion timestamps, reasons and presentation.
         growth = sum(64 if item["status"] == "pending" else
-                     16 if item["status"] == "success" and item["presentation"] == "none" else 0
+                     16 if item["status"] == "success" and item["presentation"] in ("none", "started") else 0
                      for item in receipts)
         require(len(json.dumps(dict(version=1, operations=receipts)).encode()) + growth <= RECEIPT_LIMIT)
         save_receipts()  # The attempt is consumed even if writing the cache fails.
@@ -460,8 +482,12 @@ def native_update(path, data, command, args):
     if action == "cancel" and committed(data, state, receipt):
         return receipt_status(receipt, "already_committed")
     if action == "presentation":
-        require(receipt["status"] == "success" and committed(data, state, receipt) and
-                receipt["presentation"] == "none" and outcome[0] in ("generated", "failed"))
+        require(outcome[0] in ("started", "generated", "failed"))
+        expected = "none" if outcome[0] == "started" else "started"
+        if not committed(data, state, receipt) or receipt["status"] != "success":
+            return receipt_status(receipt, "unavailable")
+        if receipt["presentation"] != expected:
+            return receipt_status(receipt, "not-reserved")
         receipt.update(presentation=outcome[0], reason="presentation" if outcome[0] == "failed" else None)
         save_receipts()
         return receipt_status(receipt)
@@ -482,7 +508,11 @@ def native_update(path, data, command, args):
             require(isinstance(payload, dict))
             if payload.get("request_id") != request or payload.get("window") != state["window"]:
                 return receipt_status(receipt, "request-mismatch")
-            events, next_url = workiq_events(payload.get("pages"), state["window"], final=action == "import")
+            pages = payload.get("pages")
+            if action == "next" and pages == []:
+                events, next_url = [], workiq_url(state["window"])
+            else:
+                events, next_url = workiq_events(pages, state["window"], final=action == "import", native=True)
             if matching_state(data, receipt, clock()) is None:
                 return receipt_status(receipt, "expired")
             if action == "next":
@@ -572,7 +602,10 @@ def main():
         vault = Path(os.environ["VAULT_PATH"])
         path = safe_path(vault, native=native)
         data = read(path)  # Refuse malformed state before creating even a lock.
-        if command in ("m365-status", "cache-agenda", "entry-fetch", "delta-check"):
+        if command == "m365-native-guard":
+            require(not args)
+            print('{"status":"enabled"}')
+        elif command in ("m365-status", "cache-agenda", "entry-fetch", "delta-check"):
             print(json.dumps(dict(data, **timing(data), coverage="unverified", stale=stale(data),
                                   advisory="STALE: refresh unavailable" if stale(data) else
                                   "advisory; none known is not confirmed free")))
@@ -582,7 +615,13 @@ def main():
                 print(output)
         else:
             lockpath = Path(str(path) + ".lock")
-            with os.fdopen(os.open(lockpath, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "r+") as lock:
+            lookup = command == "m365-native-lookup"
+            if lookup and not lockpath.exists():
+                require(not path.with_suffix(".json.operations").exists())
+                print('{"status":"unavailable"}')
+                return 0
+            flags, mode = (os.O_RDONLY, "r") if lookup else (os.O_CREAT | os.O_RDWR, "r+")
+            with os.fdopen(os.open(lockpath, flags | os.O_NOFOLLOW, 0o600), mode) as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 safe_path(vault, native=native)
                 data = read(path)
