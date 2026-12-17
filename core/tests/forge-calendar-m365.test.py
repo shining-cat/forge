@@ -121,6 +121,18 @@ class CalendarTests(unittest.TestCase):
     def identity(self, claim):
         return claim["operation_id"], claim["request_id"]
 
+    def test_native_lookup_is_read_only_and_session_scoped(self):
+        self.assertEqual(self.native("lookup"), {"status": "unavailable"})
+        self.assertFalse(self.cache.with_suffix(".json.lock").exists())
+        claim = self.native("claim")
+        before = self.cache.read_bytes(), self.ledger.read_bytes()
+        lookup = self.native("lookup")
+        self.assertEqual(self.identity(lookup), self.identity(claim))
+        self.assertEqual(lookup["status"], "pending")
+        self.assertNotIn("entity_url", lookup)
+        self.assertEqual(self.native("lookup", session="other-session"), {"status": "unavailable"})
+        self.assertEqual((self.cache.read_bytes(), self.ledger.read_bytes()), before)
+
     def test_native_claim_race_replay_and_reset(self):
         command = ["bash", str(SCRIPTS / "forge-calendar.sh"), "m365-native-claim", "entry", "session-1"]
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as first:
@@ -198,6 +210,10 @@ runpy.run_path(sys.argv.pop(1), run_name="__main__")
         self.assertEqual(late["status"], "request-mismatch")
         self.assertEqual((self.cache.read_bytes(), self.ledger.read_bytes()), before)
         payload = self.workiq_payload(current, [])
+        empty = dict(payload, pages=[])
+        self.assertEqual(self.native("next", "exit", *ids, payload=empty)["entity_url"], current["entity_url"])
+        self.assertEqual(self.native("next", "entry", *self.identity(old),
+                                     payload=dict(self.workiq_payload(old, []), pages=[]))["status"], "superseded")
         for legacy in ("m365-fetch-next", "m365-import-workiq", "m365-failed"):
             result = self.cli(legacy, payload, current["request_id"])
             self.assertNotEqual(result.returncode, 0)
@@ -228,11 +244,26 @@ runpy.run_path(sys.argv.pop(1), run_name="__main__")
                      "all-day unknown", "[oof]", "All day [free]"):
             self.assertIn(text, insight["block"])
         self.assertNotIn("Hidden", insight["block"])
+        self.assertEqual(self.native("presentation", "exit", *ids, "started")["presentation"], "started")
+        self.assertEqual(self.native("presentation", "exit", *ids, "started")["status"], "not-reserved")
         self.assertEqual(self.native("presentation", "exit", *ids, "generated")["presentation"], "generated")
         replay = self.native("claim", "exit")
         self.assertEqual(replay["status"], "already-generated")
         self.native("claim", "manual", "call-next", m.clock().isoformat())
         self.assertEqual(self.native("insight", "exit", *ids)["status"], "superseded")
+
+    def test_native_text_response_rejects_duplicates_and_unexpected_fields(self):
+        for purpose, text in (
+            ("entry", '[{"statusCode":401,"statusCode":200,"data":{"value":[]}}]'),
+            ("exit", '[{"statusCode":200,"data":{"value":[{"body":"unexpected"}]}}]'),
+        ):
+            claim = self.native("claim", purpose)
+            payload = self.workiq_payload(claim, [])
+            payload["pages"] = [dict(entity_url=claim["entity_url"], response_json=text)]
+            result = self.native("next", purpose, *self.identity(claim), payload=payload)
+            self.assertEqual(result["status"], "failed")
+            self.assertNotIn("entity_url", result)
+            self.assertIsNone(json.loads(self.cache.read_text())["last_valid_snapshot"])
 
     def test_native_receipt_fail_closed_on_capacity_and_partial_writes(self):
         data = m.read(self.cache)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Forge installer — GitHub Copilot CLI adapter
 #
-# Usage: ./install.sh --runtime copilot [--vault-path PATH] [--forge-project-repo PATH] [--dry-run|--preview]
+# Usage: ./install.sh --runtime copilot [--vault-path PATH] [--forge-project-repo PATH] [--with-m365-calendar-extension] [--dry-run|--preview]
 #
 # Installs the complete Copilot adapter into ${COPILOT_HOME:-$HOME/.copilot}.
 # Runtime files are sourced from adapters/copilot-cli; no Claude adapter files
@@ -14,6 +14,7 @@ COPILOT_DIR="${COPILOT_HOME:-$HOME/.copilot}"
 VAULT_PATH="$HOME/Vault"
 DRY_RUN=false
 FORGE_PROJECT_REPO=""
+M365_CALENDAR_EXTENSION=false
 
 info() { printf '[forge] %s\n' "$1"; }
 warn() { printf '[forge] warning: %s\n' "$1" >&2; }
@@ -38,6 +39,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --dry-run|--preview)
       DRY_RUN=true
+      shift
+      ;;
+    --with-m365-calendar-extension)
+      M365_CALENDAR_EXTENSION=true
       shift
       ;;
     -h|--help)
@@ -244,6 +249,17 @@ MODEL_DEBUGGER=opus
 MODEL_RELEASE=sonnet
 MODEL_TOOLSMITH=opus
 EOF
+  fi
+fi
+
+if "$M365_CALENDAR_EXTENSION"; then
+  calendar_extension="extensions/forge-calendar/extension.mjs"
+  copy_owned "$ADAPTER/$calendar_extension" "$COPILOT_DIR/$calendar_extension"
+  if "$DRY_RUN"; then
+    printf '  would set CALENDAR_NATIVE_HISTORY_ALLOWED=true in %s/forge.conf\n' "$COPILOT_DIR"
+  elif ! grep '^CALENDAR_NATIVE_HISTORY_ALLOWED=' "$COPILOT_DIR/forge.conf" |
+    tail -n 1 | grep -qx 'CALENDAR_NATIVE_HISTORY_ALLOWED=true'; then
+    printf '\nCALENDAR_NATIVE_HISTORY_ALLOWED=true\n' >> "$COPILOT_DIR/forge.conf"
   fi
 fi
 

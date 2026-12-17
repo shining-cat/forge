@@ -62,6 +62,21 @@ adapters require `jq`, `git`, and `python3`; Claude additionally uses the
 Full install, customization, rollback, and runtime differences are documented
 in [docs/SETUP.md](docs/SETUP.md).
 
+### Experimental M365 calendar bridge (Copilot CLI)
+
+The default install does not add the bridge. After the Forge lifecycle
+integration ships, explicitly opt in from an updated tooling checkout with
+`./install.sh --runtime copilot --with-m365-calendar-extension` (preview with
+`--dry-run` first). The flag installs the extension and allows selected Work IQ
+fields in native local history. It does not configure M365, grant calendar
+consent, enable experimental extensions, or change permissions.
+
+Before restarting with the extension, verify that remote session export and
+content capture are off and launch with `--disable-client-telemetry`. Do not
+activate if managed settings require export or content capture. Native local
+history may retain selected fields unencrypted, with no automatic deletion
+guarantee. Merely loading the extension does not fetch calendar data.
+
 ---
 
 ## Learn more

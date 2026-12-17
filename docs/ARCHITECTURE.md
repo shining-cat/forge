@@ -113,8 +113,21 @@ request IDs. `next` and `import` validate bounded Work IQ pages on stdin;
 `failed` accepts a generic stage, and `cancel` records `interrupted` only
 for an owned pending request, or returns `already_committed` if import won.
 `insight` alone returns an advisory sanitized agenda from a matching current
-success (today, or tomorrow for exit). `presentation` records `generated` or
-`failed`, not user-visible delivery. These helpers do not fetch or render.
+success (today, or tomorrow for exit). Before logging, `presentation` persists a
+`started` reservation; it then records `generated` or `failed`, not user-visible
+delivery. A replay may render only when the receipt has no reservation.
+Read-only `lookup` finds today's receipt by session and purpose without
+creating a claim or returning events.
+
+The optional Copilot CLI extension registers four zero-argument tools without
+contacting Work IQ at startup. Invocation checks the owning Forge session and
+current consent. Before each GET, the helper revalidates the owned pending
+request and returns the authorized URL. Raw JSON text goes to the strict Python
+decoder over stdin, without a JavaScript parse that could collapse duplicate keys.
+Only the extension logs the formatted agenda; its tool result is generic.
+Manual refresh requires an unambiguous original host event from bounded history.
+The installer does not enable extensions or change the CLI's history/export
+policy. The opt-in native host may retain selected raw fields in local history.
 
 ### Where components live
 
