@@ -71,11 +71,13 @@ integration ships, explicitly opt in from an updated tooling checkout with
 fields in native local history. It does not configure M365, grant calendar
 consent, enable experimental extensions, or change permissions.
 
-Before restarting with the extension, verify that remote session export and
-content capture are off and launch with `--disable-client-telemetry`. Do not
-activate if managed settings require export or content capture. Native local
-history may retain selected fields unencrypted, with no automatic deletion
-guarantee. Merely loading the extension does not fetch calendar data.
+Before activation, verify that OpenTelemetry content capture is off. The
+[managed-account rollout rules](docs/SETUP.md#experimental-m365-calendar-awareness-copilot-cli)
+allow ordinary session sync and Copilot client telemetry to stay at their
+existing settings only on an opted-in organization-managed account where
+policy permits. Native local history may retain selected fields unencrypted,
+with no automatic deletion guarantee. Merely loading the extension does not
+fetch calendar data.
 
 ---
 

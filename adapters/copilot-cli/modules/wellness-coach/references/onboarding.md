@@ -107,9 +107,10 @@ then guide the user through these steps in order:
    resolved consented preferences. Preserve other settings. This prepares
    retrieval; it is not yet evidence of a working calendar connection.
 5. **Native opt-in and privacy:** Follow the installed calendar protocol's
-   operator preflight and explicit installer opt-in before activation. This
-   allows selected raw results in unencrypted native local history. Do not
-   proceed if managed policy requires export or content capture.
+   operator preflight, including its managed-account rules, and explicit
+   installer opt-in before activation. This allows selected raw results in
+   unencrypted native local history. Do not proceed unless OpenTelemetry
+   content capture is verified off and the other preflight requirements are met.
 6. **Verify later:** First-run onboarding may precede activation. Mark setup
    unverified until the current root session owns an active Forge marker and
    the bridge is loaded. Only then, with separate approval for the live read,
