@@ -52,10 +52,11 @@ check_calendar_enabled() {
 import json, os, sys
 try:
     d = json.load(open(os.environ['WP']))
-    sys.exit(0 if d.get('calendar_enabled') else 1)
+    enabled = d.get('calendar_enabled')
+    sys.exit(0 if (enabled is True if sys.argv[1:] == ['strict'] else enabled) else 1)
 except Exception:
     sys.exit(1)
-"
+" "$@"
 }
 
 # M365 reads only the private cache; refresh orchestration belongs to the agent.
@@ -63,6 +64,12 @@ if [ "$CALENDAR_PROVIDER" = m365 ]; then
   case "${1:-}" in
     entry-fetch|delta-check|next-meeting|in-meeting)
       check_calendar_enabled || exit 0 ;;
+    m365-native-*)
+      history_allowed=$(grep '^CALENDAR_NATIVE_HISTORY_ALLOWED=' "$FORGE_CONF" | tail -n 1 | cut -d= -f2- || true)
+      if [ "$history_allowed" != true ] || ! check_calendar_enabled strict; then
+        printf '%s\n' '{"status":"disabled"}'
+        exit 0
+      fi ;;
   esac
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   exec env VAULT_PATH="$VAULT_PATH" python3 "$SCRIPT_DIR/forge-calendar-m365.py" "$@"
