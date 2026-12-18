@@ -50,6 +50,8 @@ Keeper records only the actual review source reference, stage, artifact/revision
 
 ## Keeper
 
+At Copilot Forge entry, Keeper checks supported root-level instruction locations in the selected checkout and reads repository-wide rules without treating scoped rules as global. Petra reports the files found or an incomplete check. This inventory does not cover arbitrary directory-local overrides or verify which instructions the Copilot host or downstream roles received.
+
 **Responsibility.** Executes and verifies every authored vault mutation for the session, including typed helper commands and arbitrary edits. Logs validated decisions with rationale and ruled-out alternatives. Writes conversation checkpoints. Tracks PR scope and flags inflation. Maintains project INDEX.md files.
 
 **Backed by**

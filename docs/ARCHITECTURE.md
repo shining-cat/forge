@@ -264,7 +264,7 @@ Roles are behaviours, not separate agents. Output uses two layers:
 | Role | Backed by | Responsibility |
 |------|-----------|---------------|
 | **Forge Master (Petra)** | `forge`, `forge-checkpoint`, `forge-exit` skills | Runs the session — vault loading, PR sync, delegation, work planning, wrap-up |
-| **Keeper** | `keeper` skill | Decisions, checkpoints, scope monitoring, INDEX maintenance |
+| **Keeper** | `keeper` skill | Decisions, checkpoints, scope monitoring, INDEX maintenance; project-rule inventory at Copilot entry |
 | **Refiner** | `refiner` skill | Friction → root cause → fix proposal → friction log |
 | **Reviewer** | `plan-reviewer` skill, pr-review-toolkit agents, code-review | Plan validation, code review, test coverage |
 | **Impl** | superpowers skills (TDD, executing-plans, subagent-driven-dev) | Implementation following validated plans |

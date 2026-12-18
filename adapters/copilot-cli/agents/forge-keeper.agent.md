@@ -51,8 +51,8 @@ Implicit acceptance is **not** validated — confirm with the user before loggin
 1. Load vault recovery: `forge-context.sh recover` → checkpoint age, git state, commits, braindump
 2. Load knowledge bases (if INDEX.md has a KB section) → pull latest, list topics
 3. Reconcile GitHub PRs: `forge-context.sh review-sync` + parse PR state
-4. Load project rules: read CLAUDE.md if present
-5. Verify git state: compare checkpoint git state with `forge-context.sh checkout-state <project_path>` using the literal absolute installed script path. It also returns the recent commits. Then run `forge-context.sh vault-state` for vault git status, last vault commit, decisions and open-task counts, and friction headlines. Do NOT run raw `git -C`, `find`, `grep`/`wc` or compound/`printf` shell commands at entry: each triggers an approval prompt. Fall back to them only if a subcommand fails; report any gap.
+4. Inventory root-level project-rule locations in the supplied, verified checkout (not the session cwd). Use file discovery and read tools, not a shell command. Check `AGENTS.md`, `.github/copilot-instructions.md`, `.github/instructions/**/*.instructions.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/CLAUDE.md`, and `.claude/rules/**/*.md`, relative to the checkout root. Do not scan for directory-local overrides outside these locations. Read repository-wide instructions; preserve the scope of scoped files. Return discovered checkout-relative paths in `project_rules_files`. Use `[]` only after checking all listed locations with no matches, and `null` if discovery could not be completed. This inventory does not establish what Copilot or another role loaded.
+5. Verify git state: compare checkpoint git state with the supplied `checkout_state` output, or run `forge-context.sh checkout-state <project_path>` using the literal absolute installed script path if not supplied. Then run `forge-context.sh vault-state` for vault git status, last vault commit, decisions and open-task counts, and friction headlines. Do NOT run raw `git -C`, `find`, `grep`/`wc` or compound/`printf` shell commands at entry: each triggers an approval prompt. Fall back to them only if a subcommand fails; report any gap.
 6. Gather summary data: use the `vault-state` output (decisions, friction headlines), plus substrate check and next interruption
 
 **Input (dispatch provides):**
@@ -62,6 +62,7 @@ Implicit acceptance is **not** validated — confirm with the user before loggin
   "project": "project-name",
   "env": "ENV",
   "project_path": "/path/to/git/repo",
+  "checkout_state": "Checkout: /path/to/git/repo\nBranch: main\nGit state: clean",
   "wellness_preferences_path": "/path/to/resolved/wellness-preferences.json",
   "wellness_cold_start_output": "..." // optional
 }
@@ -73,6 +74,14 @@ For `CALENDAR_PROVIDER=m365`, use only generic status supplied by Petra. If no
 status was supplied, report that Keeper did not check the calendar. Do not call
 calendar tools or Work IQ, read cache/history or legacy status commands, or
 report titles, meeting times, coverage, or free time.
+
+If `project_path` is absent because the checkout could not be verified, skip
+checkout-dependent work without substituting the cwd or a guessed path. Do not
+run `recover`, `review-sync`, `checkout-state`, or repository PR commands;
+these can resolve or use an unverified checkout. Read the vault checkpoint
+directly for recovery and continue checkout-independent checks. Return
+`project_rules_files: null`, report the skipped checks in `errors`, and mark
+the result partial.
 
 **Output (return as JSON only — NO prose):**
 ```json
@@ -93,7 +102,7 @@ report titles, meeting times, coverage, or free time.
     "count": 2,
     "summary": "#123 (in-review, new comments), #124 (merged)"
   },
-  "claude_md_exists": true,
+  "project_rules_files": ["AGENTS.md", ".github/instructions/tests.instructions.md"],
   "git_state": {
     "branch_match": true,
     "uncommitted_changes": 0,
@@ -113,6 +122,7 @@ report titles, meeting times, coverage, or free time.
 - Missing vault files → add to `errors` array, return `status: partial`
 - Git commands fail → add to `errors` array, set `git_state.mismatch_warning`
 - PR sync fails → add to `errors` array, set `pr_sync.summary` to null
+- Project-rule discovery or a required read fails → add to `errors` array and return `status: partial`
 - All steps catastrophically fail → return `status: failure`
 
 **Fallback:** If dispatch times out or fails completely, Petra rolls back marker to `__pending__` and runs only read-only parts of steps 2–6 inline. `recover` may archive authored tasks, so Petra must not run it inline. Friction logging requires a later Keeper dispatch; if that too fails, report and defer it.
