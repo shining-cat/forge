@@ -71,8 +71,8 @@ integration ships, explicitly opt in from an updated tooling checkout with
 fields in native local history. It does not configure M365, grant calendar
 consent, enable experimental extensions, or change permissions.
 
-OpenTelemetry content capture is off by default. Before activation, verify
-that no override enables it.
+OpenTelemetry content capture is off by default. Check for overrides during
+setup, not at every Forge launch.
 [Managed-account rollout rules](docs/SETUP.md#experimental-m365-calendar-awareness-copilot-cli)
 allow ordinary session sync and Copilot client telemetry to stay at their
 existing settings only on an opted-in organization-managed account where

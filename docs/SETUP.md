@@ -313,8 +313,8 @@ the source of truth for setup and lifecycle behavior.
    and requires mode 0600. With approval, set `CALENDAR_PROVIDER=m365` in
    the active runtime's `forge.conf` and `calendar_enabled: true` in the
    consented preferences resolved by `wellness_location.py`.
-3. Follow the installed calendar protocol's operator preflight. OpenTelemetry
-   content capture is off by default; no toggle is needed unless local settings,
+3. Follow the installed calendar protocol's setup-only operator preflight.
+   OpenTelemetry content capture is off by default; no toggle is needed unless local settings,
    the launch environment, or organization policy override that default. Do not
    activate if capture is on or its effective state cannot be verified.
    On the intended organization-managed Copilot account,
@@ -323,6 +323,7 @@ the source of truth for setup and lifecycle behavior.
    policy permits. Otherwise keep remote export off (or launch with
    `--sync-session=off`) and launch with `--disable-client-telemetry`.
    Do not activate if policy prevents meeting the preflight requirements.
+   Do not repeat the preflight at entry or exit for the same setup.
    Selected Work IQ results can remain unencrypted in native local history,
    without an auto-deletion guarantee.
 4. From the separate, fast-forwarded tooling checkout, preview
@@ -335,9 +336,9 @@ the source of truth for setup and lifecycle behavior.
    marker. Then, with explicit approval for a live read, use the central
    protocol's native manual refresh. Verify that the native output appears before
    treating the preview as usable. A `generated` receipt alone only confirms
-   the log RPC returned. If prior user confirmation is unknown after restart,
-   skip automatic entry/exit refreshes and report setup as unverified. Test
-   entry/exit separately after activation.
+   the log RPC returned. User confirmation carries across restarts for the
+   same setup. If confirmation is unknown, skip automatic entry/exit refreshes
+   and report setup as unverified. Test entry/exit separately after activation.
 
 Off remains valid. Missing tools, permission denial, pending operations, and
 failed setup mean unavailable, not an empty day. No fallback or retry. A

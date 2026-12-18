@@ -77,10 +77,12 @@ Copilot's central agent protocol is packaged from
 `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md` by the
 existing reference-copy installer rule. On opt-in entry Petra invokes
 `forge_calendar_entry` after marker activation; on normal exit she invokes
-`forge_calendar_exit` before deactivation. The extension presents today or
-tomorrow respectively. Petra does not fetch, import, or render event records
-herself. `forge_calendar_status` is read-only entry receipt lookup; ordinary
-resumes, project hops, startup, and abrupt exit do not start refreshes.
+`forge_calendar_exit` before deactivation. For an unchanged setup, prior
+preview confirmation survives restarts and operator preflight is not repeated.
+The extension presents today or tomorrow respectively. Petra does not fetch,
+import, or render event records herself. `forge_calendar_status` is a read-only
+entry receipt lookup. Ordinary resumes, project hops, startup, and abrupt exit
+do not start refreshes.
 Only an explicit manual request uses `forge_calendar_refresh`.
 
 Keeper and wellness do not fetch. Onboarding offers GWS, M365, or Off and
