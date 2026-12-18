@@ -10,11 +10,11 @@ authorize installation, authentication, or an initial live read.
   `CALENDAR_PROVIDER=m365`, and `calendar_enabled: true` in the freshly resolved,
   consented wellness preferences. Require explicit consent to Work IQ calendar
   reads and private local title caching; setup does not imply permission to fetch.
-- Entry and exit refreshes require prior user-confirmed visibility of the
-  native preview for this setup. After a restart, if that confirmation is
-  unknown, treat setup as unverified. Installation, settings, old cache data,
-  and a `generated` receipt are not proof. The parent enforces this operator
-  gate; the extension does not persist or check verification.
+- Entry and exit refreshes require the user to have confirmed the native
+  preview for this setup once. Confirmation carries across CLI restarts;
+  a restart alone does not invalidate it. If there is no known confirmation
+  for this setup, report that gap. Installation, settings, old cache data,
+  and a `generated` receipt are not proof.
 - To verify setup, wait until the marker is active, obtain separate approval
   for the first manual read, and have the user confirm the native preview.
   Do not also run an entry refresh during that ceremony.
@@ -22,6 +22,14 @@ authorize installation, authentication, or an initial live read.
   `--with-m365-calendar-extension` option and loaded in the current CLI session.
   That opt-in allows selected raw Work IQ results in native local history,
   which may be unencrypted and has no automatic deletion guarantee.
+
+## Operator preflight (setup only)
+
+Apply these checks when setting up the integration or changing its account or
+privacy configuration. Do not recheck account identity, organization policy,
+OpenTelemetry, client telemetry, or session sync during ordinary Forge entry
+or exit for the same setup.
+
 - Copilot CLI leaves OpenTelemetry content capture off by default; no toggle is
   needed unless local settings, the launch environment, or organization policy
   override that default. Before activation, verify that content capture is
