@@ -154,7 +154,9 @@ Same prompt-bypass rationale as step 1b — DO NOT use the Write tool here eithe
 
 This format enables session-isolated hooks: only the GitHub Copilot CLI window whose `$COPILOT_AGENT_SESSION_ID` matches `session_id` will receive Forge hook side effects (braindump prompts, commit gates, checkpoint nags). Sibling windows reading the same marker file will see they don't own it and stay silent. Wellness is intentionally global across windows: break timing belongs to the person, not one Forge session.
 
-If the current working directory is outside the chosen project's checkout, read that project's `current-checkpoint.md` for its recorded checkout path and verify it with `/absolute/copilot/directory/scripts/forge-context.sh checkout-state "/absolute/recorded/checkout"` before dispatching Keeper. Compare the returned `Checkout:` root to the checkpoint path; pass its branch and Git state to Keeper. This read-only subcommand avoids a separate `git -C` approval. Do not probe a remembered or guessed checkout path first. If the checkpoint does not identify a usable path, report that gap and resolve the checkout without assuming the vault project name is the repository directory name.
+If the current working directory is outside the chosen project's checkout, read that project's `current-checkpoint.md` for its recorded checkout path and verify it with `/absolute/copilot/directory/scripts/forge-context.sh checkout-state "/absolute/recorded/checkout"` before dispatching Keeper. Compare the returned `Checkout:` root to the checkpoint path. This read-only subcommand avoids a separate `git -C` approval. Do not probe a remembered or guessed checkout path first. If the checkpoint does not identify a usable path, report that gap and resolve the checkout without assuming the vault project name is the repository directory name.
+
+If the current working directory is inside the selected checkout, use the same `checkout-state` command on the selected project's known checkout path, not on the current subdirectory. When the only candidate path comes from the current directory, accept its returned Git root only if it independently maps to the selected project; being below the selected checkout is not enough (for example, a nested repo or submodule). If the mapping is ambiguous, use the selected project's recorded path as above. If no root can be verified, report that project rules could not be checked.
 
 **Marker convention** (used by `forge-context.sh`, `forge-compaction.sh`, `statusline.sh`):
 - File missing → Forge has never been activated on this machine
@@ -200,23 +202,23 @@ Dispatch entry Keeper as `agent_type: forge-keeper` with **no `model` parameter*
 1. **Step 2:** Load vault recovery (checkpoint, git state, braindump, commits since checkpoint)
 2. **Step 2b:** Load knowledge bases (if present)
 3. **Step 3:** Reconcile GitHub PRs (sync, review-sync, new/merged PR tracking)
-4. **Step 4:** Load project rules (CLAUDE.md if present)
+4. **Step 4:** Discover Copilot project instructions in the verified checkout root and load repository-wide rules; follow the Keeper contract for supported paths and scope. Report discovered files, not what the host or downstream roles loaded.
 5. **Step 5:** Verify git state (branch, uncommitted changes vs checkpoint)
 6. **Step 6 partial:** Gather context for summary (decisions, friction, substrate check, next interruption, wellness cold-start)
 
 **Dispatch contract:**
-- **Input:** Project name, env, vault path, git project path, wellness cold-start output (optional)
+- **Input:** Project name, env, vault path, verified `Checkout:` root as `project_path` and full `checkout-state` output as `checkout_state` when verified, wellness cold-start output (optional)
 - **Output:** JSON structure (see forge-keeper.agent.md for schema)
 - **Timeout:** 10 seconds
 - **Error handling:** If Keeper execution fails after successful model resolution, Petra rolls back marker to `__pending__` and runs the read-only steps 2–6 inline as fallback. Model-resolution failures block entry instead.
 
-Invoke Keeper via Agent tool with dispatch prompt including vault context, the verified git checkout path, and the resolved wellness preferences path and calendar setting. Keeper returns structured JSON; Petra parses and renders the entry summary. If its calendar status conflicts with the resolved preferences, verify the same resolved file before reporting; do not present a second inferred location as a competing source.
+Invoke Keeper via Agent tool with the dispatch inputs and the resolved wellness preferences path and calendar setting. Reuse the verified root and checkout-state output for either launch location, including in inline fallback. If no root was verified, omit both checkout fields and explain the gap to Keeper. In inline fallback, likewise skip checkout-dependent work, treat `project_rules_files` as `null`, and report the gap without using cwd as a substitute. Keeper returns structured JSON; Petra parses and renders the entry summary. If its calendar status conflicts with the resolved preferences, verify the same resolved file before reporting; do not present a second inferred location as a competing source.
 
 **Fallback on dispatch failure:**
 1. Keeper dispatch times out or fails with error
 2. Petra rolls back marker with the literal absolute `forge-context.sh` path: `set-marker pending`
-3. Petra re-runs the read-only portions of steps 2–6 inline (check PRs, verify git state, gather summary data). Do not invoke `recover` inline: it may archive authored vault tasks.
-4. After inline completion (success), Petra sets marker to active
+3. Petra re-runs the read-only portions of steps 2–6 inline using the same Keeper contract. With no verified checkout, skip `review-sync`, repository PR checks, rule discovery, and Git checks; read the vault checkpoint directly and report the skipped checks. Never invoke `recover` inline: it may archive authored vault tasks.
+4. After inline completion, Petra sets marker to active if the remaining entry checks completed, even if project-rule discovery or reading was incomplete. Report that gap in the summary. If inline entry itself cannot complete, leave the marker pending and report why.
 5. Petra asks Keeper to log failure to friction log: "Entry ceremony dispatch failed, fell back to inline execution"; if Keeper is unavailable, report and defer the log.
 
 **Note:** The entry ceremony summary that the user sees is identical regardless of dispatch success or execution fallback — Keeper's output is rendered by Petra's inline summary logic. The inline fallback may use a different model; it logs a friction event for post-session review. This fallback does not apply when model resolution fails.
@@ -236,6 +238,8 @@ The cold-start tone shift in case 2 nudges the user to re-read the checkpoint th
 Threshold parity with Step 2.5 is intentional: same "you've been away long enough that state may be stale" semantics, same configurable value.
 
 PR sync results (from step 3) are shown first, then the context summary, then the time window check.
+
+**Project rules:** List the checkout-relative `project_rules_files` from step 4. For a completed, empty inventory, say no files were found in the checked root locations; this does not rule out directory-local overrides. If discovery or reading was incomplete, report the gap instead of claiming no rules or successful loading.
 
 **Time window check:** Check for upcoming interruptions to gauge available deep-work time. The **next interruption** is the soonest of:
 - Next wellness break — if consented `wellness-preferences.json` exists (resolved via the wellness location helper; flat vault legacy is read-only), read `last_break_timestamp` from the resolved `wellness-runtime.json` and add `real_break_interval_minutes` from preferences. If either value is unavailable, report that break timing could not be determined.
