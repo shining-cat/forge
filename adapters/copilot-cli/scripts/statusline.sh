@@ -12,7 +12,6 @@ get_model_name() { echo "$input" | jq -r '.model.display_name'; }
 get_current_dir() { echo "$input" | jq -r '.workspace.current_dir // empty'; }
 get_project_dir() { echo "$input" | jq -r '.workspace.project_dir // empty'; }
 get_version() { echo "$input" | jq -r '.version'; }
-get_duration() { echo "$input" | jq -r '.cost.total_duration_ms'; }
 get_lines_added() { echo "$input" | jq -r '.cost.total_lines_added'; }
 get_lines_removed() { echo "$input" | jq -r '.cost.total_lines_removed'; }
 
@@ -20,7 +19,6 @@ get_lines_removed() { echo "$input" | jq -r '.cost.total_lines_removed'; }
 MODEL=$(get_model_name)
 CURRENT_DIR=$(get_current_dir)
 PROJECT_DIR=$(get_project_dir)
-DURATION=$(get_duration)
 GIT_BRANCH=""
 
 # Copilot can emit null for workspace.current_dir while still invoking the
@@ -43,9 +41,6 @@ else
     CURRENT_NAME="${CURRENT_DIR##*/}"
     DIR_DISPLAY="$PROJECT_NAME/$CURRENT_NAME"
 fi
-
-# Format duration (convert ms to seconds, no decimal places)
-DURATION_SEC=$(echo "scale=0; $DURATION / 1000" | bc 2>/dev/null || echo "0")
 
 # Forge status (if active) — resolve marker via VAULT_PATH from forge.conf
 # Soft-fail: missing forge.conf or VAULT_PATH renders no chip (statusline must not break).
@@ -80,7 +75,7 @@ WELLNESS_SCRIPT="$COPILOT_DIR/skills/wellness-coach/scripts/wellness-status.sh"
 
 # Create sleek status line with colors
 if [ -n "$FORGE_STATUS" ]; then
-  printf "\033[33m%s\033[0m | \033[36m⚡ %s\033[0m \033[35m⏱️ %ss\033[0m | %s\n" "$FORGE_STATUS" "$MODEL" "$DURATION_SEC" "$WELLNESS_STATUS"
+  printf "\033[33m%s\033[0m | \033[36m⚡ %s\033[0m | %s\n" "$FORGE_STATUS" "$MODEL" "$WELLNESS_STATUS"
 else
-  printf "📁 \033[33m%s 🌿 %s\033[0m | \033[36m⚡ %s\033[0m \033[35m⏱️ %ss\033[0m | %s\n" "$DIR_DISPLAY" "$GIT_BRANCH" "$MODEL" "$DURATION_SEC" "$WELLNESS_STATUS"
+  printf "📁 \033[33m%s 🌿 %s\033[0m | \033[36m⚡ %s\033[0m | %s\n" "$DIR_DISPLAY" "$GIT_BRANCH" "$MODEL" "$WELLNESS_STATUS"
 fi

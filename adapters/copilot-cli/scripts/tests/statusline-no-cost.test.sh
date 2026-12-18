@@ -17,8 +17,12 @@ chmod +x "$COPILOT_DIR/scripts/forge-context.sh"
 forge_output=$(printf '%s\n' "$input" | "$STATUSLINE")
 
 for line in "$output" "$forge_output"; do
-  [[ "$line" == *"Example"* && "$line" == *"12s"* ]] || {
-    echo "statusline lost model or session timer" >&2
+  [[ "$line" == *"Example"* ]] || {
+    echo "statusline lost the model" >&2
+    exit 1
+  }
+  [[ "$line" != *"12s"* && "$line" != *"⏱"* ]] || {
+    echo "statusline still shows the session timer" >&2
     exit 1
   }
   [[ "$line" != *"4.2"* && "$line" != *"💰"* ]] || {
