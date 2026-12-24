@@ -76,9 +76,12 @@ Copilot's central agent protocol is packaged from
 `adapters/copilot-cli/references/calendar-m365.md` to
 `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md` by the
 existing reference-copy installer rule. On opt-in entry Petra invokes
-`forge_calendar_entry` after marker activation; on normal exit she invokes
-`forge_calendar_exit` before deactivation. For an unchanged setup, prior
-preview confirmation survives restarts and operator preflight is not repeated.
+`forge_calendar_preview` with `preview: "today"` after marker activation; on
+normal exit she invokes the same tool with `preview: "tomorrow"` before
+deactivation. Each invocation requests fresh data. The operator's local
+`CALENDAR_M365_PREVIEW_CONFIRMED=true` setting survives restarts for the
+unchanged setup and is required for both lifecycle claims. Operator preflight
+is not repeated.
 The extension presents today or tomorrow respectively. Petra does not fetch,
 import, or render event records herself. `forge_calendar_status` is a read-only
 entry receipt lookup. Ordinary resumes, project hops, startup, and abrupt exit
@@ -120,8 +123,9 @@ delivery. A replay may render only when the receipt has no reservation.
 Read-only `lookup` finds today's receipt by session and purpose without
 creating a claim or returning events.
 
-The optional Copilot CLI extension registers four zero-argument tools without
-contacting Work IQ at startup. Invocation checks the owning Forge session and
+The optional Copilot CLI extension registers one lifecycle preview tool and
+two zero-argument tools (status and manual refresh) without contacting Work
+IQ at startup. Invocation checks the owning Forge session and
 current consent. Before each GET, the helper revalidates the owned pending
 request and returns the authorized URL. Raw JSON text goes to the strict Python
 decoder over stdin, without a JavaScript parse that could collapse duplicate keys.

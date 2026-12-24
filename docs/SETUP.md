@@ -336,9 +336,15 @@ the source of truth for setup and lifecycle behavior.
    marker. Then, with explicit approval for a live read, use the central
    protocol's native manual refresh. Verify that the native output appears before
    treating the preview as usable. A `generated` receipt alone only confirms
-   the log RPC returned. User confirmation carries across restarts for the
-   same setup. If confirmation is unknown, skip automatic entry/exit refreshes
-   and report setup as unverified. Test entry/exit separately after activation.
+   the log RPC returned. After user confirmation, set
+   `CALENDAR_M365_PREVIEW_CONFIRMED=true` once in the active runtime's
+   `forge.conf`. For an already confirmed, unchanged setup, record the same
+   setting without another live read. Do not add it twice; remove it before
+   using a changed account or privacy setup. It is separate from consent and
+   native-history opt-in. Without a valid setting, skip entry/exit refreshes
+   and report that confirmation is not recorded locally. Entry and exit use
+   the same native tool with fresh data at each boundary; Copilot controls
+   whether its session approval is reused.
 
 Off remains valid. Missing tools, permission denial, pending operations, and
 failed setup mean unavailable, not an empty day. No fallback or retry. A

@@ -6,10 +6,12 @@ import test from "node:test";
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     if (specifier !== "@microsoft/copilot-sdk/extension") return next(specifier, context);
-    return { url: 'data:text/javascript,export async function joinSession(){return {on(){}}}', shortCircuit: true };
+    return { url: 'data:text/javascript,export async function joinSession(input){globalThis.calendarDefinitions=input.tools.definitions;return {on(){}}}', shortCircuit: true };
   },
 });
-const { bridge, stopOnTransportClose } = await import("./extension.mjs");
+const { bridge, calendarTools, stopOnTransportClose } = await import("./extension.mjs");
+const registered = globalThis.calendarDefinitions;
+delete globalThis.calendarDefinitions;
 hooks.deregister();
 
 const invocation = { sessionId: "session", toolCallId: "host-call", requestId: "host-request",
@@ -62,6 +64,31 @@ function fixture(options = {}) {
   });
   return { runtime, calls, run: (purpose, context = invocation, args = {}) => runtime.run(purpose, args, context) };
 }
+
+test("one registered preview tool fetches for both lifecycle modes without refetching a replay", async () => {
+  assert.deepEqual(registered.map(tool => tool.name),
+    ["forge_calendar_preview", "forge_calendar_status", "forge_calendar_refresh"]);
+  const claimed = new Set();
+  const f = fixture({ commands: { claim: (_signal, _input, [purpose]) => {
+    if (claimed.has(purpose)) return { ...claim, duplicate: true, status: "already-generated" };
+    claimed.add(purpose);
+    return claim;
+  } } });
+  const tool = calendarTools(f.runtime).find(definition => definition.name === registered[0].name);
+  const context = { ...invocation, toolName: tool.name };
+  for (const args of [{}, { preview: "yesterday" }, { preview: "today", extra: true }, null]) {
+    assert.equal((await tool.handler(args, context)).status, "unavailable");
+  }
+  assert.deepEqual(f.calls, []);
+  for (const [index, preview] of ["today", "tomorrow"].entries()) {
+    assert.equal((await tool.handler({ preview }, context)).presentation, "generated");
+    assert.equal(f.calls.filter(([name]) => name === "fetch").length, index + 1);
+    assert.equal((await tool.handler({ preview }, context)).status, "already-generated");
+    assert.equal(f.calls.filter(([name]) => name === "fetch").length, index + 1);
+  }
+  assert.deepEqual(f.calls.filter(([name]) => name === "claim").map(([, args]) => args[0]),
+    ["entry", "entry", "exit", "exit"]);
+});
 
 test("status does not claim, fetch or render; unowned, disabled and subagent calls cannot fetch", async () => {
   const active = fixture();

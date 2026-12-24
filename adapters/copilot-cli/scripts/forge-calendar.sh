@@ -69,6 +69,13 @@ if [ "$CALENDAR_PROVIDER" = m365 ]; then
       if [ "$history_allowed" != true ] || ! check_calendar_enabled strict; then
         printf '%s\n' '{"status":"disabled"}'
         exit 0
+      fi
+      if [ "$1" = m365-native-claim ] && { [ "${2:-}" = entry ] || [ "${2:-}" = exit ]; }; then
+        confirmation=$(grep -E '^[[:blank:]]*(export[[:blank:]]+)?CALENDAR_M365_PREVIEW_CONFIRMED[[:blank:]]*=' "$FORGE_CONF" || true)
+        if [ "$confirmation" != CALENDAR_M365_PREVIEW_CONFIRMED=true ]; then
+          printf '%s\n' '{"status":"unconfirmed"}'
+          exit 0
+        fi
       fi ;;
   esac
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
