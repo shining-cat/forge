@@ -55,7 +55,8 @@ class CalendarTests(unittest.TestCase):
         (hooks / "wellness_location.py").symlink_to(HOOKS / "wellness_location.py")
         conf = copilot / "forge.conf"
         conf.write_text(f"VAULT_PATH={self.vault}\nCALENDAR_PROVIDER=m365\n"
-                        "CALENDAR_NATIVE_HISTORY_ALLOWED=true\n")
+                        "CALENDAR_NATIVE_HISTORY_ALLOWED=true\n"
+                        "CALENDAR_M365_PREVIEW_CONFIRMED=true\n")
         self.env = patch.dict(os.environ, HOME=str(self.home), FAKEHOME=str(self.home),
                               COPILOT_HOME=str(copilot), FORGE_CONF_OVERRIDE=str(conf))
         self.env.start()
@@ -132,6 +133,26 @@ class CalendarTests(unittest.TestCase):
         self.assertNotIn("entity_url", lookup)
         self.assertEqual(self.native("lookup", session="other-session"), {"status": "unavailable"})
         self.assertEqual((self.cache.read_bytes(), self.ledger.read_bytes()), before)
+
+    def test_native_lifecycle_claim_requires_recorded_confirmation(self):
+        path = Path(os.environ["FORGE_CONF_OVERRIDE"])
+        confirmed = "CALENDAR_M365_PREVIEW_CONFIRMED=true\n"
+        base = path.read_text().removesuffix(confirmed)
+        for config in ("", confirmed.replace("true", "false"), confirmed.replace("true", '"true"'),
+                       confirmed * 2, confirmed + " CALENDAR_M365_PREVIEW_CONFIRMED =true\n"):
+            with self.subTest(config=config):
+                path.write_text(base + config)
+                for purpose in ("entry", "exit"):
+                    self.assertEqual(self.native("claim", purpose), {"status": "unconfirmed"})
+                self.assertFalse(self.ledger.exists())
+                self.assertFalse(self.cache.exists())
+                self.assertFalse(self.cache.with_suffix(".json.lock").exists())
+        path.write_text(base)
+        self.assertEqual(self.native("claim", "manual", "setup-call", m.clock().isoformat())["status"],
+                         "pending")
+        path.write_text(base + "#" + confirmed + confirmed)
+        for purpose in ("entry", "exit"):
+            self.assertEqual(self.native("claim", purpose)["status"], "pending")
 
     def test_native_claim_race_replay_and_reset(self):
         command = ["bash", str(SCRIPTS / "forge-calendar.sh"), "m365-native-claim", "entry", "session-1"]

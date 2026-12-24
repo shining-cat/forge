@@ -9,7 +9,6 @@ import { joinSession } from "@microsoft/copilot-sdk/extension";
 const LIMIT = 1024 * 1024;
 const HOME = fileURLToPath(new URL("../..", import.meta.url));
 const ACTIONS = ["guard", "lookup", "claim", "next", "import", "failed", "cancel", "insight", "presentation"];
-const TOOLS = { entry: "entry", exit: "exit", status: "status", refresh: "manual" };
 const id = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const generic = ({ status, local_day, operation_id, presentation }) =>
@@ -219,16 +218,35 @@ export function stopOnTransportClose(native, input) {
   if (input.readableEnded || input.destroyed) close();
 }
 
+export function calendarTools(native) {
+  const preview = {
+    name: "forge_calendar_preview",
+    description: "Read your M365 calendar, update the private local cache, and show today's preview at Forge entry or tomorrow's at Forge exit.",
+    parameters: {
+      type: "object",
+      properties: { preview: { type: "string", enum: ["today", "tomorrow"] } },
+      required: ["preview"],
+      additionalProperties: false,
+    },
+    handler: (args, invocation) => {
+      if (!object(args) || Object.keys(args).length !== 1 || !Object.hasOwn(args, "preview")) return unavailable;
+      if (args.preview === "today") return native.run("entry", {}, invocation);
+      if (args.preview === "tomorrow") return native.run("exit", {}, invocation);
+      return unavailable;
+    },
+  };
+  return [preview, ...Object.entries({ status: "status", refresh: "manual" }).map(([name, purpose]) => ({
+    name: `forge_calendar_${name}`,
+    description: `Forge M365 calendar ${name}; use only in the corresponding Forge flow.`,
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    handler: (args, invocation) => native.run(purpose, args, invocation),
+  }))];
+}
+
 let session;
 const native = bridge(() => session);
-const definitions = Object.entries(TOOLS).map(([name, purpose]) => ({
-  name: `forge_calendar_${name}`,
-  description: `Forge M365 calendar ${name}; use only in the corresponding Forge flow.`,
-  parameters: { type: "object", properties: {}, additionalProperties: false },
-  handler: (args, invocation) => native.run(purpose, args, invocation),
-}));
 // The legacy SDK uses the parent process's stdio. Latch EOF before its RPC drain.
 stopOnTransportClose(native, process.stdin);
-session = await joinSession({ tools: { definitions } });
+session = await joinSession({ tools: { definitions: calendarTools(native) } });
 session.on("abort", () => native.stop());
 session.on("session.shutdown", () => native.stop(true));
