@@ -274,7 +274,8 @@ session_owns_forge() {
   # Compare JSON strings: raw command substitution strips trailing newlines.
   marker_session=$(printf '%s' "$marker_text" | jq -ces '
     if length == 1 and (.[0] | type) == "object"
-    then .[0].session_id | select(type == "string") | select(test("\\S"))
+    then .[0] | select((has("project") and .project == null) | not)
+      | .session_id | select(type == "string") | select(test("\\S"))
     else empty end
   ' 2>/dev/null) || return 1
   current_session="${CLAUDE_CODE_SESSION_ID:-}"

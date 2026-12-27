@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
@@ -9,7 +10,7 @@ const hooks = registerHooks({
     return { url: 'data:text/javascript,export async function joinSession(input){globalThis.calendarDefinitions=input.tools.definitions;return {on(){}}}', shortCircuit: true };
   },
 });
-const { bridge, calendarTools, stopOnTransportClose } = await import("./extension.mjs");
+const { bridge, calendarTools, ownsMarker, stopOnTransportClose } = await import("./extension.mjs");
 const registered = globalThis.calendarDefinitions;
 delete globalThis.calendarDefinitions;
 hooks.deregister();
@@ -88,6 +89,76 @@ test("one registered preview tool fetches for both lifecycle modes without refet
   }
   assert.deepEqual(f.calls.filter(([name]) => name === "claim").map(([, args]) => args[0]),
     ["entry", "entry", "exit", "exit"]);
+});
+
+test("owned pending entry fetches and presents; only status may also use the pending marker", async () => {
+  const pending = { session_id: "session", project: null };
+  const active = { ...pending, project: "forge" };
+  for (const [marker, purpose] of [[pending, "exit"], [pending, "manual"], [active, "entry"],
+    [{ ...pending, session_id: "sibling" }, "entry"], [{ session_id: "session" }, "entry"]]) {
+    const f = fixture({ owns: (sid, mode) => ownsMarker(marker, sid, mode) });
+    assert.equal((await f.run(purpose)).status, "unavailable");
+    assert.deepEqual(f.calls, []);
+  }
+  const f = fixture({ owns: (sid, mode) => ownsMarker(pending, sid, mode) });
+  assert.equal((await f.run("entry")).presentation, "generated");
+  assert.deepEqual(f.calls.map(([name]) => name),
+    ["guard", "claim", "initialize", "next", "fetch", "next", "import", "insight", "presentation", "log", "presentation"]);
+  const status = fixture({ owns: (sid, mode) => ownsMarker(pending, sid, mode) });
+  assert.equal((await status.run("status")).status, "pending");
+  assert.deepEqual(status.calls.map(([name]) => name), ["guard", "lookup"]);
+});
+
+test("takeover during entry stops live work and only cleans up the receipt", async () => {
+  const pending = { session_id: "session", project: null };
+  for (const phase of ["fetch", "reservation"]) {
+    let marker = pending;
+    const takeOver = () => { marker = { ...pending, session_id: "sibling" }; };
+    const f = fixture({
+      owns: (sid, mode) => ownsMarker(marker, sid, mode),
+      execute: () => { if (phase === "fetch") takeOver(); return page; },
+      commands: { presentation: (_signal, _input, args) => {
+        if (args.at(-1) === "started") takeOver();
+        return { status: "success", presentation: args.at(-1) };
+      } },
+    });
+    const result = await f.run("entry");
+    const names = f.calls.map(([name]) => name);
+    assert.equal(names.includes("log"), false);
+    assert.equal(names.filter(name => name === "fetch").length, 1);
+    if (phase === "fetch") {
+      assert.equal(result.status, "interrupted");
+      assert.deepEqual(names.slice(-2), ["fetch", "cancel"]);
+      assert.equal(names.includes("import"), false);
+    } else {
+      assert.equal(result.presentation, "unknown");
+      assert.deepEqual(f.calls.filter(([name]) => name === "presentation").map(([, args]) => args.at(-1)),
+        ["started", "failed"]);
+    }
+  }
+});
+
+test("launch instructions await today's only native preview before listing or picking a project", () => {
+  const skill = readFileSync(new URL("../../skills/forge/SKILL.md", import.meta.url), "utf8");
+  const launch = skill.slice(skill.indexOf("#### 1b."), skill.indexOf("#### Excursion parking"));
+  assert.match(launch, /set-marker pending[\s\S]*?forge_calendar_preview` once with `\{"preview":"today"\}`[\s\S]*?Wait for the native fetch and presentation to return[\s\S]*?list-projects[\s\S]*?single-select project picker[\s\S]*?set-marker active <project> --from-pending/);
+  assert.equal([...skill.matchAll(/forge_calendar_preview.*\{"preview":"today"\}/g)].length, 1);
+});
+
+test("resume keeps the existing marker and only pending resume returns to the picker", () => {
+  const skill = readFileSync(new URL("../../skills/forge/SKILL.md", import.meta.url), "utf8");
+  const routing = skill.slice(skill.indexOf("#### 1b."), skill.indexOf("#### 1c."));
+  assert.match(routing, /Choose the route before running any `set-marker` command/);
+  const [fresh, pending, active] = routing.match(/^- \*\*(?:Fresh launch|Pending resume|Active resume):\*\*.*$/gm);
+  assert.match(fresh, /set-marker pending/);
+  for (const route of [pending, active]) {
+    assert.match(route, /keep it unchanged.*step 1c for status only/);
+    assert.doesNotMatch(route, /set-marker/);
+  }
+  assert.match(pending, /step 1d for selection/);
+  assert.match(active, /use its recorded project.*skip step 1d.*step 1e/);
+  assert.match(skill, /Only fresh launches and pending resumes use this step/);
+  assert.match(skill, /When resuming an unfinished entry, use `forge_calendar_status`/);
 });
 
 test("status does not claim, fetch or render; unowned, disabled and subagent calls cannot fetch", async () => {

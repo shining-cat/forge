@@ -56,6 +56,7 @@ MARKER_CONTENT="$(cat "$MARKER" 2>/dev/null)"
 [ -z "$MARKER_CONTENT" ] && exit 0
 [ "$MARKER_CONTENT" = "__pending__" ] && exit 0
 echo "$MARKER_CONTENT" | jq -e . >/dev/null 2>&1 || exit 0
+echo "$MARKER_CONTENT" | jq -e 'objects | has("project") and .project == null' >/dev/null 2>&1 && exit 0
 
 # Subagent dispatch (Agent-tool invocation) → allow. Claude Code populates
 # `agent_id` on hook input only for subagent contexts; main session has it

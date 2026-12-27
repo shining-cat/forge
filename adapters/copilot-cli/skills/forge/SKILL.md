@@ -108,25 +108,37 @@ Read the existing `${VAULT_PATH}/_shared/forge-active`. If missing / empty / `__
 
 Load `references/marker-takeover.md` for the staleness check (tmux-pane primary signal, marker-mtime fallback) and the alive/dead branches (prompt-the-user vs silent-takeover-with-note) — load it when a conflicting `session_id` is detected.
 
-#### 1b. Mark Forge as launching (BEFORE disambiguation)
+#### 1b. Route entry before writing the marker
 
-Run `/absolute/copilot/directory/scripts/forge-context.sh set-marker pending` via the Bash tool (with the literal directory substituted). This writes the literal sentinel `__pending__` to `${VAULT_PATH}/_shared/forge-active`. This MUST happen before any project disambiguation question is asked.
+Choose the route before running any `set-marker` command:
+
+- **Fresh launch:** Run `/absolute/copilot/directory/scripts/forge-context.sh set-marker pending` via the Bash tool (with the literal directory substituted). This writes an owned JSON marker with `project: null` to `${VAULT_PATH}/_shared/forge-active`. Stop entry if the write fails; otherwise continue to step 1c.
+- **Pending resume:** If resuming an unfinished entry with this session's `project: null` marker, keep it unchanged. Continue to step 1c for status only, then step 1d for selection.
+- **Active resume:** If resuming an unfinished entry with this session's active marker, keep it unchanged and use its recorded project. Continue to step 1c for status only, then skip step 1d and go directly to step 1e for checkout verification.
 
 Why: it signals "Forge is launching, no project chosen yet" — distinct from missing (never installed) and empty (deactivated). Hooks suppress brain-dump nags and Keeper warnings during this state. Without this step, an auto-memory hint (e.g., "you were on project-X last time") could prematurely set the marker to the wrong project, causing Keeper hooks to fire against the wrong vault before the user has actually chosen.
 
 **Do NOT use the Write tool for the marker.** A direct script invocation can use a saved Copilot CLI command approval for the current location; do not assume one exists or claim the command will run without a prompt. The Write tool may trigger a separate overwrite-existing-file confirmation even when the shell command is approved.
 
-#### 1c. Disambiguate, then write the project name
+#### 1c. Present today's M365 preview (before project selection)
+
+For `CALENDAR_PROVIDER=m365`, load `references/calendar-m365.md` and apply its consent, local confirmation, and extension opt-in gates. For a new launch that passes, invoke `forge_calendar_preview` once with `{"preview":"today"}` **while the launch marker is pending**. Wait for the native fetch and presentation to return before listing or selecting projects. On failure or a skipped preview, carry the generic status forward without retrying; do not block project selection for a calendar failure.
+
+When resuming an unfinished entry, use `forge_calendar_status` per the protocol, not another fetch. A project switch or parked-project return does not start a preview. Leave GWS entry fetching in step 6.
+
+#### 1d. Disambiguate, then write the project name
+
+Only fresh launches and pending resumes use this step. Re-read the marker before project selection. If its project is not `null` or its `session_id` does not match this session, stop entry without replacing it.
 
 Get the valid projects from `/absolute/copilot/directory/scripts/forge-context.sh list-projects` (literal directory substituted). It prints `ENV/project<TAB>last-activity-date`, templates and `_*` dirs already excluded, grouped by env with the most recent activity first.
 
 - If the current working directory maps unambiguously to a single known project → use that.
 - If the list contains exactly one project → use it.
-- Otherwise → ask the user which project to activate.
+- Otherwise → use a single-select project picker with `ENV/project` values and a freeform option.
 
 **Present the script's list as-is, grouped by env, in the script's order.** Never add "(Recommended)", "last active", or "most recent" labels, and never reorder from memory (e.g. the MEMORY.md "Active:" header): the order is evidence-backed by the script, any other claim is not. If a project is not in the list, the user can still type it.
 
-Once the project is unambiguously chosen, run `/absolute/copilot/directory/scripts/forge-context.sh set-marker active <project>` via the Bash tool. The script captures the current `$COPILOT_AGENT_SESSION_ID`, current timestamp, and current `$TMUX_PANE` and writes a JSON object to the marker:
+Once the project is unambiguously chosen, run `/absolute/copilot/directory/scripts/forge-context.sh set-marker active <project> --from-pending` via the Bash tool. Stop entry if the guarded activation fails. The script captures the current `$COPILOT_AGENT_SESSION_ID`, current timestamp, and current `$TMUX_PANE` and writes a JSON object to the marker:
 
 ```json
 {
@@ -154,6 +166,10 @@ Same prompt-bypass rationale as step 1b — DO NOT use the Write tool here eithe
 
 This format enables session-isolated hooks: only the GitHub Copilot CLI window whose `$COPILOT_AGENT_SESSION_ID` matches `session_id` will receive Forge hook side effects (braindump prompts, commit gates, checkpoint nags). Sibling windows reading the same marker file will see they don't own it and stay silent. Wellness is intentionally global across windows: break timing belongs to the person, not one Forge session.
 
+#### 1e. Verify the selected checkout
+
+For an active resume, re-read the marker and stop if ownership or the recorded project changed during the status check.
+
 If the current working directory is outside the chosen project's checkout, read that project's `current-checkpoint.md` for its recorded checkout path and verify it with `/absolute/copilot/directory/scripts/forge-context.sh checkout-state "/absolute/recorded/checkout"` before dispatching Keeper. Compare the returned `Checkout:` root to the checkpoint path. This read-only subcommand avoids a separate `git -C` approval. Do not probe a remembered or guessed checkout path first. If the checkpoint does not identify a usable path, report that gap and resolve the checkout without assuming the vault project name is the repository directory name.
 
 If the current working directory is inside the selected checkout, use the same `checkout-state` command on the selected project's known checkout path, not on the current subdirectory. When the only candidate path comes from the current directory, accept its returned Git root only if it independently maps to the selected project; being below the selected checkout is not enough (for example, a nested repo or submodule). If the mapping is ambiguous, use the selected project's recorded path as above. If no root can be verified, report that project rules could not be checked.
@@ -161,8 +177,8 @@ If the current working directory is inside the selected checkout, use the same `
 **Marker convention** (used by `forge-context.sh`, `forge-compaction.sh`, `statusline.sh`):
 - File missing → Forge has never been activated on this machine
 - File exists but is empty / whitespace-only → Forge deactivated (set by `/forge-exit`)
-- File contains literal `__pending__` → Forge is launching, no project chosen yet (set by step 1b above)
-- File contains valid JSON with `session_id` → Forge active, owned by that session (set by step 1c above)
+- File contains JSON with `session_id` and `project: null` → that session is launching; no project is active. Literal `__pending__` is the legacy unowned launch marker.
+- File contains valid JSON with `session_id` and a project name → Forge active, owned by that session (step 1d)
 - File contains a plain project-name string → **legacy marker** from before the JSON migration; hooks treat as "owned by everyone" for backward compat. Re-invoking `/forge` upgrades it to JSON.
 
 #### Excursion parking
@@ -210,15 +226,15 @@ Dispatch entry Keeper as `agent_type: forge-keeper` with **no `model` parameter*
 - **Input:** Project name, env, vault path, verified `Checkout:` root as `project_path` and full `checkout-state` output as `checkout_state` when verified, wellness cold-start output (optional)
 - **Output:** JSON structure (see forge-keeper.agent.md for schema)
 - **Timeout:** 10 seconds
-- **Error handling:** If Keeper execution fails after successful model resolution, Petra rolls back marker to `__pending__` and runs the read-only steps 2–6 inline as fallback. Model-resolution failures block entry instead.
+- **Error handling:** If Keeper execution fails after successful model resolution, use the guarded pending transition below before running the read-only steps 2–6 inline. Model-resolution failures block entry instead.
 
 Invoke Keeper via Agent tool with the dispatch inputs and the resolved wellness preferences path and calendar setting. Reuse the verified root and checkout-state output for either launch location, including in inline fallback. If no root was verified, omit both checkout fields and explain the gap to Keeper. In inline fallback, likewise skip checkout-dependent work, treat `project_rules_files` as `null`, and report the gap without using cwd as a substitute. Keeper returns structured JSON; Petra parses and renders the entry summary. If its calendar status conflicts with the resolved preferences, verify the same resolved file before reporting; do not present a second inferred location as a competing source.
 
 **Fallback on dispatch failure:**
 1. Keeper dispatch times out or fails with error
-2. Petra rolls back marker with the literal absolute `forge-context.sh` path: `set-marker pending`
+2. Petra rolls back marker with the literal absolute `forge-context.sh` path: `set-marker pending --from-active`. Stop entry if the transition fails; do not replace another session's marker.
 3. Petra re-runs the read-only portions of steps 2–6 inline using the same Keeper contract. With no verified checkout, skip `review-sync`, repository PR checks, rule discovery, and Git checks; read the vault checkpoint directly and report the skipped checks. Never invoke `recover` inline: it may archive authored vault tasks.
-4. After inline completion, Petra sets marker to active if the remaining entry checks completed, even if project-rule discovery or reading was incomplete. Report that gap in the summary. If inline entry itself cannot complete, leave the marker pending and report why.
+4. If the remaining checks completed, run `set-marker active <project> --from-pending` and stop on rejection. Report incomplete project-rule checks in the summary. If inline entry itself cannot complete, leave the marker pending and report why.
 5. Petra asks Keeper to log failure to friction log: "Entry ceremony dispatch failed, fell back to inline execution"; if Keeper is unavailable, report and defer the log.
 
 **Note:** The entry ceremony summary that the user sees is identical regardless of dispatch success or execution fallback — Keeper's output is rendered by Petra's inline summary logic. The inline fallback may use a different model; it logs a friction event for post-session review. This fallback does not apply when model resolution fails.
@@ -244,8 +260,7 @@ PR sync results (from step 3) are shown first, then the context summary, then th
 **Time window check:** Check for upcoming interruptions to gauge available deep-work time. The **next interruption** is the soonest of:
 - Next wellness break — if consented `wellness-preferences.json` exists (resolved via the wellness location helper; flat vault legacy is read-only), read `last_break_timestamp` from the resolved `wellness-runtime.json` and add `real_break_interval_minutes` from preferences. If either value is unavailable, report that break timing could not be determined.
 - Next calendar meeting — when the resolved preferences have `calendar_enabled: true`, branch on the active runtime's `CALENDAR_PROVIDER`. For `gws`, **MUST run** the literal absolute path to `scripts/forge-calendar.sh entry-fetch`; it fetches today's remaining events (skipping declined) and persists `last_fetch_at` for `delta-check`. Report configured GWS failures without retrying via the Google Workspace skill.
-- For `m365`, Petra **MUST load** `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md`. Check the local confirmation setting in the `forge.conf` already read in step 0, not the project checkpoint. Once the marker is active and the protocol's setup, consent, and opt-in gates pass, invoke `forge_calendar_preview` once with `{"preview":"today"}` before completing entry. Do not repeat the operator preflight for an unchanged setup. Only the extension presents today's advisory block. Petra reports generic status only; neither Petra nor Keeper reads raw calendar cache/history to recreate the block or estimate a confirmed free window.
-- If a CLI session resumes an unfinished entry, use `forge_calendar_status` per the central protocol; don't start a new fetch or interrupt unrelated work. A project hop or parked-project return is not a new entry. Only an explicit manual refresh uses `forge_calendar_refresh`.
+- For `m365`, report only the generic status from step 1c. Do not fetch again or read the calendar cache/history to recreate the advisory block or estimate a confirmed free window.
 - Unset/unsupported provider, missing consent/extension, or failed/pending/expired M365 state means calendar unavailable, not "no meetings." No alternate provider or automatic retry.
 
 **Honest reporting (never fill with false comfort):** If a check is skipped or fails for any reason — calendar API down, gws-auth scope missing, wellness prefs absent, etc. — REPORT THE GAP, never synthesize a comforting default. Wrong: *"Next interruption: nothing scheduled (haven't checked calendar)"*. Right: *"Next interruption: wellness break in 25min. Calendar not yet checked — invoking gws-calendar now."* OR *"Calendar check failed (403 — gws-auth scopes missing). Run `/gws-auth` to refresh, otherwise meeting awareness is unavailable this session."*

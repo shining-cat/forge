@@ -128,16 +128,18 @@ OUT="$(invoke "$INPUT")"
 assert_eq "case 5: no marker → allow" "" "$OUT"
 teardown_env
 
-# --- Case 6: marker is __pending__ → ALLOW ---
-setup_env "__pending__"
-INPUT="$(jq -n --arg path "$TMP_VAULT/tasks/p.md" '{
-  session_id: "main-6",
-  tool_name: "Edit",
-  tool_input: {file_path: $path}
-}')"
-OUT="$(invoke "$INPUT")"
-assert_eq "case 6: __pending__ marker → allow" "" "$OUT"
-teardown_env
+# --- Case 6: pending markers → ALLOW ---
+for pending in '__pending__' '{"session_id":"main-6","project":null}'; do
+  setup_env "$pending"
+  INPUT="$(jq -n --arg path "$TMP_VAULT/tasks/p.md" '{
+    session_id: "main-6",
+    tool_name: "Edit",
+    tool_input: {file_path: $path}
+  }')"
+  OUT="$(invoke "$INPUT")"
+  assert_eq "case 6: pending marker $pending → allow" "" "$OUT"
+  teardown_env
+done
 
 # --- Case 7: marker is legacy plain-string → ALLOW ---
 setup_env "forge"

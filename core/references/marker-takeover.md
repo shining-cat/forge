@@ -8,7 +8,7 @@ Read the existing `${VAULT_PATH}/_shared/forge-active`. Behavior depends on what
 
 - **Missing / empty / `__pending__` / legacy plain-string** → no conflict, proceed to step 1b.
 - **JSON marker with `session_id` matching the current session's id** (the runtime's session-id variable: `$CLAUDE_CODE_SESSION_ID` on Claude Code, `$COPILOT_AGENT_SESSION_ID` on Copilot CLI) → re-entry in same session, proceed to step 1b (will overwrite with fresh marker).
-- **JSON marker with a DIFFERENT `session_id`** → potential cross-session conflict — run the staleness check below.
+- **JSON marker with a DIFFERENT `session_id`**, including Copilot's launch marker with `project: null` → potential cross-session conflict — run the staleness check below. Describe a null project as “choosing a project.”
 
 ## Staleness check (only when session_id differs)
 
@@ -36,6 +36,6 @@ Silent takeover — emit a one-line note (no prompt), then continue to step 1b:
 
 ## See also
 
-- `forge/SKILL.md` step 1b — the `__pending__` sentinel write that comes next
-- `forge/SKILL.md` step 1c — the JSON marker format
+- `forge/SKILL.md` step 1b — the adapter's pending marker write
+- `forge/SKILL.md` — project selection and active JSON marker format
 - `references/lifecycle.md` — full session lifecycle

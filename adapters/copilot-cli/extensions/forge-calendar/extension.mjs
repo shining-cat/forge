@@ -15,13 +15,31 @@ const generic = ({ status, local_day, operation_id, presentation }) =>
   ({ status, local_day, operation_id, presentation: presentation === "started" ? "unknown" : presentation });
 const unavailable = { status: "unavailable" };
 
-function ownsForge(sessionId) {
+export function ownsMarker(marker, sessionId, purpose) {
+  if (!object(marker) || marker.session_id !== sessionId) return false;
+  const pending = marker.project === null;
+  const active = typeof marker.project === "string" && !!marker.project.trim() &&
+    marker.project !== "__pending__";
+  switch (purpose) {
+    case "entry": return pending;
+    case "status": return pending || active;
+    case "exit":
+    case "manual": return active;
+    default: return false;
+  }
+}
+
+function ownsForge(sessionId, purpose) {
   const conf = readFileSync(join(HOME, "forge.conf"), "utf8");
   const vault = /^VAULT_PATH=(.+)$/m.exec(conf)?.[1];
   if (!vault || !isAbsolute(vault)) return false;
-  const marker = JSON.parse(readFileSync(join(vault, "_shared/forge-active"), "utf8"));
-  return marker.session_id === sessionId && typeof marker.project === "string" &&
-    !!marker.project.trim() && marker.project !== "__pending__";
+  try {
+    const marker = JSON.parse(readFileSync(join(vault, "_shared/forge-active"), "utf8"));
+    return ownsMarker(marker, sessionId, purpose);
+  } catch (error) {
+    if (error instanceof SyntaxError || error.code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 function helper(action, args, input, signal) {
@@ -114,7 +132,7 @@ export function bridge(getSession, { command = helper, owns = ownsForge, budget 
     const assertLive = () => {
       if (performance.now() >= deadline) stopCall();
       signal.throwIfAborted();
-      if (!owns(sid)) { stopCall(); signal.throwIfAborted(); }
+      if (!owns(sid, purpose)) { stopCall(); signal.throwIfAborted(); }
     };
     const step = async work => {
       assertLive();
@@ -140,9 +158,12 @@ export function bridge(getSession, { command = helper, owns = ownsForge, budget 
       const insight = await call("insight", identity);
       if (insight.status !== "success" || insight.presentation !== "none" ||
           typeof insight.block !== "string") return generic(insight);
-      const reserved = await call("presentation", [...identity, "started"]);
-      if (reserved.status !== "success" || reserved.presentation !== "started") return generic(reserved);
       presenting = true;
+      const reserved = await call("presentation", [...identity, "started"]);
+      if (reserved.status !== "success" || reserved.presentation !== "started") {
+        presenting = false;
+        return generic(reserved);
+      }
       await step(() => session.log(insight.block, { ephemeral: true }));
       return generic(await call("presentation", [...identity, "generated"]));
     };

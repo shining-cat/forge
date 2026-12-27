@@ -154,9 +154,11 @@ rm -rf "$HOME_DIR"
 echo ""
 echo "Check 5 — marker == __pending__ → no-op"
 HOME_DIR=$(mk_sandbox yes yes)
-write_marker "$HOME_DIR" "__pending__"
-run_sampler "$HOME_DIR"
-assert_no_sample "marker pending" "$(log_path "$HOME_DIR")"
+for pending in '__pending__' '{"session_id":"abc","project":null}'; do
+  write_marker "$HOME_DIR" "$pending"
+  run_sampler "$HOME_DIR"
+  assert_no_sample "marker pending: $pending" "$(log_path "$HOME_DIR")"
+done
 rm -rf "$HOME_DIR"
 
 # ── 6 — marker valid JSON with session_id → SAMPLES ────────────────────

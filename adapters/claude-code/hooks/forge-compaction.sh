@@ -29,7 +29,8 @@ fi
 PROJECT=$(head -1 "$MARKER" 2>/dev/null | tr -d '[:space:]')
 
 # Empty marker = Forge deactivated (exit wrote empty file) — nothing to do
-if [ -z "$PROJECT" ]; then
+if [ -z "$PROJECT" ] || [ "$PROJECT" = "__pending__" ] ||
+  jq -e 'objects | has("project") and .project == null' "$MARKER" >/dev/null 2>&1; then
   exit 0
 fi
 
