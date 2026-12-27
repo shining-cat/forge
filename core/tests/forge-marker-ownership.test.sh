@@ -77,6 +77,55 @@ for adapter in copilot-cli claude-code; do
   check_marker "empty marker" '' 1
   check_marker "pending marker" '__pending__' 1
 
+  pending='{"session_id":"owner","project":null}'
+  check_marker "sibling-owned pending" '{"session_id":"sibling","project":null}' 1
+  if [ "$adapter" = claude-code ]; then
+    check_marker "owned pending is not active" "$pending" 1
+  else
+    reset_fixture "$pending"
+    runtime_env "$session_env=owner" bash -c 'source "$1"; session_owns_forge' _ "$script"
+    [ "$?" -ne 0 ]; check $? "owned pending is not active"
+    printf '{}' | runtime_env "$session_env=owner" bash "$hook"
+    [ ! -s "$marker" ]; check $? "owner SessionEnd clears pending marker"
+    cmp -s "$checkpoint" "$home/checkpoint.before"; check $? "pending SessionEnd preserves checkpoint"
+
+    for transition in activate rollback; do
+      if [ "$transition" = activate ]; then
+        reset_fixture '{"session_id":"sibling","project":null}'
+        args=(active forge --from-pending)
+      else
+        reset_fixture '{"session_id":"sibling","project":"forge"}'
+        args=(pending --from-active)
+      fi
+      cp "$marker" "$home/marker.before"
+      runtime_env "$session_env=owner" "$script" set-marker "${args[@]}" > "$home/transition.out" 2>&1
+      [ "$?" -ne 0 ]; check $? "$transition rejects takeover"
+      cmp -s "$marker" "$home/marker.before"; check $? "$transition preserves sibling marker"
+      cmp -s "$checkpoint" "$home/checkpoint.before"; check $? "$transition preserves checkpoint"
+    done
+
+    reset_fixture "$owner"
+    runtime_env "$session_env=owner" "$script" set-marker pending --from-active
+    jq -e '.session_id == "owner" and has("project") and .project == null' "$marker" >/dev/null
+    check $? "guarded rollback writes owned pending marker"
+    cmp -s "$checkpoint" "$home/checkpoint.before"; check $? "rollback does not reopen checkpoint"
+    runtime_env "$session_env=owner" "$script" set-marker active forge --from-pending
+    [ "$?" -eq 0 ] && grep -q '^session: open$' "$checkpoint"
+    check $? "guarded activation reopens checkpoint"
+  fi
+
+  reset_fixture "$pending"
+  rm -f -- "$checkpoint"
+  out=$(runtime_env "$ROOT/adapters/$adapter/scripts/forge-gap-since-last-signal.sh")
+  [ "$out" = 999999999 ]; check $? "owned pending does not count as activity"
+  out=$(printf '{"cost":{"total_cost_usd":0,"total_duration_ms":0}}' |
+    runtime_env COPILOT_DIR="$runtime" "$ROOT/adapters/$adapter/scripts/statusline.sh")
+  [[ "$out" == *'[Forge | choosing'* ]]; check $? "owned pending renders choosing status"
+  for phase in pre post; do
+    out=$(runtime_env COPILOT_DIR="$runtime" bash "$ROOT/adapters/$adapter/hooks/forge-compaction.sh" "$phase" 2>&1)
+    [ -z "$out" ]; check $? "owned pending suppresses $phase compaction advice"
+  done
+
   for payload in '{}' '{"session_id":"owner"}' '{"session_id":"sibling"}' '{"session_id":"owner\n"}'; do
     reset_fixture "$owner"
     printf '%s' "$payload" | runtime_env bash "$hook" > "$home/hook.out" 2>&1

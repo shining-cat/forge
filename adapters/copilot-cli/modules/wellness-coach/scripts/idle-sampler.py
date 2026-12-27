@@ -104,7 +104,7 @@ def is_forge_active():
     if content.lstrip().startswith("{"):
         try:
             data = json.loads(content)
-            return isinstance(data, dict) and "session_id" in data
+            return isinstance(data, dict) and "session_id" in data and data.get("project", "") is not None
         except json.JSONDecodeError:
             return False
     # Legacy plain-string marker (pre-JSON migration): any non-empty,

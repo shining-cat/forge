@@ -76,7 +76,9 @@ Copilot's central agent protocol is packaged from
 `adapters/copilot-cli/references/calendar-m365.md` to
 `${COPILOT_HOME:-$HOME/.copilot}/skills/forge/references/calendar-m365.md` by the
 existing reference-copy installer rule. On opt-in entry Petra invokes
-`forge_calendar_preview` with `preview: "today"` after marker activation; on
+`forge_calendar_preview` with `preview: "today"` while it owns the pending
+marker (`project: null`), and waits for native presentation before project
+selection. Project hooks remain inactive during this phase. On
 normal exit she invokes the same tool with `preview: "tomorrow"` before
 deactivation. Each invocation requests fresh data. The operator's local
 `CALENDAR_M365_PREVIEW_CONFIRMED=true` setting survives restarts for the
@@ -155,6 +157,8 @@ policy. The opt-in native host may retain selected raw fields in local history.
 | `~/.claude/forge-tmux.conf` | tmux config consumed by `forge-shell-init.sh` via `tmux -f`. Sources the user's own `~/.tmux.conf` first (if any) then forces `set -g mouse on` so wheel/trackpad events scroll tmux's own buffer — without it, xterm-family terminals translate wheel events to arrow keys on the alt-screen, which Claude Code receives as junk input |
 | `${VAULT_PATH}/_shared/forge-active` | Session marker — JSON `{session_id, project, started_at, tmux_pane}` (active, owned by that session); empty (deactivated); `__pending__` (launching). Optional `parked` field `{project, env, reason, parked_at}` during an excursion — `park` re-points `project` to the hop target and lifts the current project into `parked`, `resume` pops it back; `project` stays honest and `started_at` is preserved (same work session). Hooks require an exact nonblank string `session_id` match; invalid JSON ownership is not a legacy/global marker. The id comes from `CLAUDE_CODE_SESSION_ID` (Claude Code) or explicit `COPILOT_SESSION_ID` with native `COPILOT_AGENT_SESSION_ID` fallback (Copilot CLI; SessionStart exports do not reach tool subprocesses). Each adapter reads only its own vendor's variables. Lives in the vault to avoid `~/.claude/` sensitive-zone permission prompts |
 | `{vault}/` | Knowledge vault (see [Vault Structure](#vault-structure)) |
+
+Copilot writes the same JSON shape with `project: null` during launch; Claude Code still writes the literal `__pending__`. Both adapters treat pending as projectless. Copilot's launch activation and rollback check that the current session still owns the expected phase before writing; these are not atomic takeover locks.
 
 `set-marker active` rejects a missing or blank session identity before changing the marker or reopening the checkpoint. Hook identity can also come from stdin: Claude's `session_id`, or Copilot's `session_id`/native `sessionId`. Only legacy plain-text project markers retain global compatibility; JSON objects lacking a nonblank string owner, non-object JSON, and malformed JSON-looking structures are unowned. Isolated fixture regressions exercise both adapters' actual SessionEnd hooks, proving owner cleanup and sibling/no-identity preservation there, not real installed-session behavior or race-free concurrent takeover.
 

@@ -269,20 +269,22 @@ increment_stop_count() {
 # behavior — sibling windows will continue to leak hooks until /forge is re-invoked.
 session_owns_forge() {
   [ ! -f "$MARKER" ] && return 1
-  local marker_text marker_session current_session
+  local marker_text marker_session current_session phase="${1:-active}"
   marker_text=$(cat "$MARKER" 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
   case "$marker_text" in
     ""|"__pending__") return 1 ;;
   esac
   if ! printf '%s' "$marker_text" | jq empty >/dev/null 2>&1; then
     case "$marker_text" in \{*|\[*|\"*) return 1 ;; esac
-    return 0  # Legacy plain-text project, not malformed JSON.
+    [ "$phase" = active ]  # Legacy project markers are not owned transitions.
+    return
   fi
   # Compare JSON strings: raw command substitution strips trailing newlines.
-  marker_session=$(printf '%s' "$marker_text" | jq -ces '
-    if length == 1 and (.[0] | type) == "object"
-    then .[0].session_id | select(type == "string") | select(test("\\S"))
-    else empty end
+  marker_session=$(printf '%s' "$marker_text" | jq -ces --arg phase "$phase" '
+    select(length == 1) | .[0] | objects
+    | select((has("project") and .project == null) == ($phase == "pending"))
+    | select($phase != "active-json" or (.project | strings | test("\\S")))
+    | .session_id | strings | select(test("\\S"))
   ' 2>/dev/null) || return 1
   current_session="${COPILOT_SESSION_ID:-}"
   if [ -n "$current_session" ]; then
@@ -3234,20 +3236,26 @@ flip_session_to_open() {
 # silently.
 #
 # Forms:
-#   set-marker pending           → writes the literal sentinel "__pending__"
+#   set-marker pending           → writes an owned JSON marker with project:null
 #                                  (step 1b of /forge entry, before project chosen)
+#   set-marker pending --from-active → roll back only this session's active marker
 #   set-marker active <project>  → writes a JSON marker with session_id,
 #                                  project, started_at, tmux_pane
 #                                  (step 1c, after project disambiguated)
 #                                  AND flips the project checkpoint's frontmatter
 #                                  `session: closed` → `session: open` if needed
 #                                  so statusline doesn't render dormant on resume.
+#   set-marker active <project> --from-pending → activate only this session's launch
 #   set-marker clear             → empties the marker (used by /forge-exit)
 do_set_marker() {
   local form="${1:-}"
   case "$form" in
     pending)
-      printf '%s' '__pending__' > "$MARKER"
+      if [ "${2:-}" = --from-active ] && ! session_owns_forge active-json; then
+        echo "[forge-context] Cannot roll back: this session no longer owns the active marker" >&2
+        return 1
+      fi
+      write_owned_marker ""
       ;;
     active)
       local project="${2:-}"
@@ -3255,17 +3263,11 @@ do_set_marker() {
         echo "[forge-context] set-marker active requires <project> arg" >&2
         exit 1
       fi
-      local session="${COPILOT_SESSION_ID:-}"
-      if [[ ! "$session" =~ [^[:space:]] ]]; then
-        echo "[forge-context] set-marker active requires a nonblank session ID (COPILOT_SESSION_ID or COPILOT_AGENT_SESSION_ID)" >&2
-        exit 1
+      if [ "${3:-}" = --from-pending ] && ! session_owns_forge pending; then
+        echo "[forge-context] Cannot activate: this session no longer owns the launch marker" >&2
+        return 1
       fi
-      local started
-      started="$(date +'%Y-%m-%dT%H:%M:%S%z')"
-      jq -cn --arg session "$session" --arg project "$project" \
-        --arg started "$started" --arg pane "${TMUX_PANE:-}" \
-        '{session_id:$session, project:$project, started_at:$started,
-          tmux_pane:(if $pane == "" then null else $pane end)}' > "$MARKER"
+      write_owned_marker "$project" || return 1
       # Flip the project checkpoint's session flag so statusline reflects active
       # state immediately (avoids stale `💾 dormant` indicator on session resume).
       local project_vault_dir
@@ -3278,10 +3280,23 @@ do_set_marker() {
       : > "$MARKER"
       ;;
     *)
-      echo "Usage: forge-context.sh set-marker {pending|active <project>|clear}" >&2
+      echo "Usage: forge-context.sh set-marker {pending [--from-active]|active <project> [--from-pending]|clear}" >&2
       exit 1
       ;;
   esac
+}
+
+write_owned_marker() {
+  local session="${COPILOT_SESSION_ID:-}" started
+  if [[ ! "$session" =~ [^[:space:]] ]]; then
+    echo "[forge-context] set-marker requires a nonblank session ID (COPILOT_SESSION_ID or COPILOT_AGENT_SESSION_ID)" >&2
+    return 1
+  fi
+  started="$(date +'%Y-%m-%dT%H:%M:%S%z')" || return 1
+  jq -cn --arg session "$session" --arg project "$1" \
+    --arg started "$started" --arg pane "${TMUX_PANE:-}" \
+    '{session_id:$session, project:($project | select(length > 0) // null), started_at:$started,
+      tmux_pane:(if $pane == "" then null else $pane end)}' > "$MARKER"
 }
 
 # ── Subcommand: park (excursion — re-point marker to another project) ──

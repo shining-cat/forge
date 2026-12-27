@@ -56,7 +56,8 @@ if [ -n "$MARKER" ] && [ -f "$MARKER" ]; then
   marker_value=$(head -1 "$MARKER" 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
   if [ -z "$marker_value" ]; then
     FORGE_STATUS="[Forge | -]"
-  elif [ "$marker_value" = "__pending__" ]; then
+  elif [ "$marker_value" = "__pending__" ] ||
+    jq -e 'objects | has("project") and .project == null' <<< "$marker_value" >/dev/null 2>&1; then
     FORGE_STATUS="[Forge | choosing…]"
   else
     # Pipe $input through so forge-context.sh can read .session_id from stdin —

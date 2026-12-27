@@ -42,6 +42,11 @@ export STDIN_JSON="$INPUT"
 # shellcheck disable=SC1091
 source "$COPILOT_DIR/scripts/forge-context.sh"
 
+if session_owns_forge pending; then
+  : > "$MARKER"
+  exit 0
+fi
+
 # Session-isolation gate: only fire in the window that owns the marker.
 # Legacy plain-string markers preserve old global behavior (helper
 # returns true for them, so cleanup still runs — same back-compat as

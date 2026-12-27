@@ -125,7 +125,7 @@ the result partial.
 - Project-rule discovery or a required read fails → add to `errors` array and return `status: partial`
 - All steps catastrophically fail → return `status: failure`
 
-**Fallback:** If dispatch times out or fails completely, Petra rolls back marker to `__pending__` and runs only read-only parts of steps 2–6 inline. `recover` may archive authored tasks, so Petra must not run it inline. Friction logging requires a later Keeper dispatch; if that too fails, report and defer it.
+**Fallback:** If dispatch times out or fails completely, Petra uses the guarded pending transition in the entry skill before running only read-only parts of steps 2–6 inline. `recover` may archive authored tasks, so Petra must not run it inline. Friction logging requires a later Keeper dispatch; if that too fails, report and defer it.
 
 **Dispatcher notes:** Return JSON ONLY — Petra parses and renders the entry summary. Do not emit prose.
 

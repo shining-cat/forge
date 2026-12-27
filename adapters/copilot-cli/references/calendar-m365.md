@@ -6,8 +6,9 @@ authorize installation, authentication, or an initial live read.
 
 ## Before use
 
-- Require an active Forge marker owned by the current root Copilot session,
-  `CALENDAR_PROVIDER=m365`, and `calendar_enabled: true` in the freshly resolved,
+- Require a Forge marker owned by the current root Copilot session: pending
+  (`project: null`) for entry preview, active for exit and manual refresh, and
+  either for entry status. Require `CALENDAR_PROVIDER=m365` and `calendar_enabled: true` in the freshly resolved,
   consented wellness preferences. Require explicit consent to Work IQ calendar
   reads and private local title caching; setup does not imply permission to fetch.
 - Entry and exit read the active installed `${COPILOT_HOME:-$HOME/.copilot}/forge.conf`
@@ -68,7 +69,7 @@ part of the requested Forge ceremony, not unattended background work.
 
 | Situation | Parent action |
 | --- | --- |
-| New Forge entry | If the gates pass, call `forge_calendar_preview` once with `{"preview":"today"}` before completing entry. If the confirmation setting is missing or invalid, report that confirmation is not recorded locally and skip the refresh. |
+| New Forge entry | After claiming the pending marker, if the gates pass, call `forge_calendar_preview` once with `{"preview":"today"}` and wait for the native result before project selection. If confirmation is missing or invalid, report that it is not recorded locally and skip the refresh. |
 | Normal `/forge-exit` | If the gates pass, call `forge_calendar_preview` once with `{"preview":"tomorrow"}` during Tomorrow Preview while the marker is still active. If the confirmation setting is missing or invalid, report that confirmation is not recorded locally and skip the refresh. Never invoke it from a session-end hook. |
 | Resume after an interruption | Use `forge_calendar_status` if the user is resuming entry or explicitly checking it. This only inspects today's entry receipt. Report the status without calling a refresh tool or interrupting unrelated work. There is no exit-status tool; do not invoke the exit tool to probe an interrupted exit. |
 | Explicit manual refresh (including the first separately approved setup read) | Call `forge_calendar_refresh` once using its normal native invocation. Do not replay it. Original host call proof is required; missing, ambiguous, or expired proof is unavailable, not permission to try another route. |

@@ -27,8 +27,8 @@
 ## Session calendar ordering
 
 When an adapter offers a marker-owned calendar integration, check the agenda
-after activation on entry and before deactivation on normal exit. Follow that
-adapter's consent, refresh, and presentation rules. Do not turn a status
+at the adapter's documented entry phase and before deactivation on normal exit.
+Follow that adapter's ownership, consent, refresh, and presentation rules. Do not turn a status
 check, project hop, or abandoned ceremony into a new refresh.
 
 ## Weekly Retro (Fridays)

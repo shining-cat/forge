@@ -87,10 +87,7 @@ if [ -f "$MARKER_FILE" ]; then
   case "$marker_text" in
     ""|"__pending__") ;;
     *)
-      # Try parse as JSON (the new session-isolated form). Plain-string legacy
-      # markers also count — they represent a real past activation, just
-      # without session-id metadata.
-      if echo "$marker_text" | jq -e '.session_id' >/dev/null 2>&1 || [ -n "$marker_text" ]; then
+      if ! jq -e 'objects | has("project") and .project == null' <<< "$marker_text" >/dev/null 2>&1; then
         add_source "_shared/forge-active" "$(mtime "$MARKER_FILE")"
       fi
       ;;
