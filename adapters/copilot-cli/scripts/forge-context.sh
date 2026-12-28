@@ -361,6 +361,7 @@ is_wellness_strike_active() {
 # Emits stderr warning + empty stdout if no match.
 get_vault_dir() {
   local project="$1"
+  local unique="${2:-}" match=""
   local target_lower
   target_lower="$(echo "$project" | tr '[:upper:]' '[:lower:]')"
   local env_dir env_name proj_dir proj_name
@@ -372,11 +373,22 @@ get_vault_dir() {
       [ -d "$proj_dir" ] || continue
       proj_name="$(basename "$proj_dir")"
       if [ "$(echo "$proj_name" | tr '[:upper:]' '[:lower:]')" = "$target_lower" ]; then
-        echo "${proj_dir%/}"
-        return 0
+        if [ "$unique" != --unique ]; then
+          echo "${proj_dir%/}"
+          return 0
+        fi
+        if [ -n "$match" ]; then
+          echo "[forge-context] ambiguous vault project '$project'; the marker requires a unique project name" >&2
+          return 1
+        fi
+        match="${proj_dir%/}"
       fi
     done
   done
+  if [ -n "$match" ]; then
+    echo "$match"
+    return 0
+  fi
   echo "[forge-context] no vault dir found for project '$project' under $VAULT_PATH" >&2
   return 1
 }
@@ -3239,7 +3251,7 @@ flip_session_to_open() {
 #   set-marker pending           → writes an owned JSON marker with project:null
 #                                  (step 1b of /forge entry, before project chosen)
 #   set-marker pending --from-active → roll back only this session's active marker
-#   set-marker active <project>  → writes a JSON marker with session_id,
+#   set-marker active <project|ENV/project> → writes a JSON marker with session_id,
 #                                  project, started_at, tmux_pane
 #                                  (step 1c, after project disambiguated)
 #                                  AND flips the project checkpoint's frontmatter
@@ -3249,17 +3261,19 @@ flip_session_to_open() {
 #   set-marker clear             → empties the marker (used by /forge-exit)
 do_set_marker() {
   local form="${1:-}"
+  local marker_json
   case "$form" in
     pending)
       if [ "${2:-}" = --from-active ] && ! session_owns_forge active-json; then
         echo "[forge-context] Cannot roll back: this session no longer owns the active marker" >&2
         return 1
       fi
-      write_owned_marker ""
+      marker_json="$(render_owned_marker "")" || return 1
+      printf '%s\n' "$marker_json" > "$MARKER"
       ;;
     active)
-      local project="${2:-}"
-      if [ -z "$project" ]; then
+      local selection="${2:-}" project project_vault_dir vault_env
+      if [ -z "$selection" ]; then
         echo "[forge-context] set-marker active requires <project> arg" >&2
         exit 1
       fi
@@ -3267,14 +3281,17 @@ do_set_marker() {
         echo "[forge-context] Cannot activate: this session no longer owns the launch marker" >&2
         return 1
       fi
-      write_owned_marker "$project" || return 1
-      # Flip the project checkpoint's session flag so statusline reflects active
-      # state immediately (avoids stale `💾 dormant` indicator on session resume).
-      local project_vault_dir
-      project_vault_dir="$(get_vault_dir "$project" 2>/dev/null)"
-      if [ -n "$project_vault_dir" ]; then
-        flip_session_to_open "$project_vault_dir/current-checkpoint.md"
+      project_vault_dir="$(get_vault_dir "${selection##*/}" --unique)" || return 1
+      vault_env="${project_vault_dir%/*}"
+      if [[ "$selection" == */* && "${selection%/*}" != "${vault_env##*/}" ]]; then
+        echo "[forge-context] project '$selection' does not match its vault environment '${vault_env##*/}'" >&2
+        return 1
       fi
+      project="${project_vault_dir##*/}"
+      marker_json="$(render_owned_marker "$project")" || return 1
+      # Publish only after the checkpoint is ready; resume trusts an active marker.
+      flip_session_to_open "$project_vault_dir/current-checkpoint.md" || return 1
+      printf '%s\n' "$marker_json" > "$MARKER"
       ;;
     clear)
       : > "$MARKER"
@@ -3286,7 +3303,7 @@ do_set_marker() {
   esac
 }
 
-write_owned_marker() {
+render_owned_marker() {
   local session="${COPILOT_SESSION_ID:-}" started
   if [[ ! "$session" =~ [^[:space:]] ]]; then
     echo "[forge-context] set-marker requires a nonblank session ID (COPILOT_SESSION_ID or COPILOT_AGENT_SESSION_ID)" >&2
@@ -3296,7 +3313,7 @@ write_owned_marker() {
   jq -cn --arg session "$session" --arg project "$1" \
     --arg started "$started" --arg pane "${TMUX_PANE:-}" \
     '{session_id:$session, project:($project | select(length > 0) // null), started_at:$started,
-      tmux_pane:(if $pane == "" then null else $pane end)}' > "$MARKER"
+      tmux_pane:(if $pane == "" then null else $pane end)}'
 }
 
 # ── Subcommand: park (excursion — re-point marker to another project) ──

@@ -109,9 +109,32 @@ for adapter in copilot-cli claude-code; do
     jq -e '.session_id == "owner" and has("project") and .project == null' "$marker" >/dev/null
     check $? "guarded rollback writes owned pending marker"
     cmp -s "$checkpoint" "$home/checkpoint.before"; check $? "rollback does not reopen checkpoint"
-    runtime_env "$session_env=owner" "$script" set-marker active forge --from-pending
-    [ "$?" -eq 0 ] && grep -q '^session: open$' "$checkpoint"
-    check $? "guarded activation reopens checkpoint"
+    selection=$(runtime_env "$session_env=owner" "$script" list-projects | cut -f1)
+    [ "$selection" = PERSO/forge ]; check $? "picker lists a qualified project name"
+    runtime_env "$session_env=owner" "$script" set-marker active "$selection" --from-pending
+    check $? "guarded activation accepts the picker value"
+    jq -e '.session_id == "owner" and .project == "forge"' "$marker" >/dev/null
+    check $? "qualified selection writes the bare name for marker consumers"
+    grep -q '^session: open$' "$checkpoint"; check $? "guarded activation reopens checkpoint"
+
+    reject_selection() {
+      local selection="$1" diagnostic="$2"
+      reset_fixture "$pending"
+      runtime_env "$session_env=owner" "$script" set-marker active "$selection" --from-pending \
+        > "$home/transition.out" 2>&1
+      [ "$?" -ne 0 ]; check $? "rejects $selection ($diagnostic)"
+      grep -q "$diagnostic" "$home/transition.out"; check $? "explains rejection of $selection"
+      [ "$(cat "$marker")" = "$pending" ]; check $? "preserves pending marker for $selection"
+      cmp -s "$checkpoint" "$home/checkpoint.before"; check $? "preserves checkpoint for $selection"
+    }
+    reject_selection PERSO/missing 'no vault dir'
+    reject_selection PRO/forge 'does not match'
+    mkdir -p "$vault/PRO/forge"
+    reject_selection PERSO/forge 'ambiguous vault project'
+    rmdir "$vault/PRO/forge"
+    mkdir "${checkpoint}.tmp"
+    reject_selection PERSO/forge 'current-checkpoint.md.tmp'
+    rmdir "${checkpoint}.tmp"
   fi
 
   reset_fixture "$pending"

@@ -160,6 +160,8 @@ policy. The opt-in native host may retain selected raw fields in local history.
 
 Copilot writes the same JSON shape with `project: null` during launch; Claude Code still writes the literal `__pending__`. Both adapters treat pending as projectless. Copilot's launch activation and rollback check that the current session still owns the expected phase before writing; these are not atomic takeover locks.
 
+Copilot activation accepts the picker's `ENV/project` value and validates it against the vault. The marker stores only the canonical bare project name, so names must be unique across environments. Activation publishes the marker only after the selected checkpoint is ready, leaving an owned pending marker in place if project validation or checkpoint preparation fails.
+
 `set-marker active` rejects a missing or blank session identity before changing the marker or reopening the checkpoint. Hook identity can also come from stdin: Claude's `session_id`, or Copilot's `session_id`/native `sessionId`. Only legacy plain-text project markers retain global compatibility; JSON objects lacking a nonblank string owner, non-object JSON, and malformed JSON-looking structures are unowned. Isolated fixture regressions exercise both adapters' actual SessionEnd hooks, proving owner cleanup and sibling/no-identity preservation there, not real installed-session behavior or race-free concurrent takeover.
 
 ### Runtime adapters
